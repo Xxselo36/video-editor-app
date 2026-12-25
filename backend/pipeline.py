@@ -31,8 +31,10 @@ from src.ffmpeg_utils import (
     get_ffprobe_path,
     is_sound_format,
     other_format,
+    pixel_shape,
     scale_to_fit,
     source_colors,
+    square_to_fit,
     to_bt709_tv,
     undecoded_size,
     upload_input,
@@ -217,10 +219,11 @@ def _smartcam_reframe(
     )
 
 
-def _display_size(path: str) -> tuple[int, int] | None:
-    """(width, height) of the first video stream as it is shown — a
-    90°/270° rotation (tag or display matrix, phone videos) swaps them —
-    or None if ffprobe can't tell."""
+def _display_size(path: str, shape: float = 1.0) -> tuple[int, int] | None:
+    """(width, height) of the first video stream as it is shown — its
+    pixels in their `shape` (_Picked.shape), a 90°/270° rotation (tag or
+    display matrix, phone videos) swaps the two — or None if ffprobe
+    can't tell."""
     try:
         r = subprocess.run(
             [get_ffprobe_path(), "-v", "error", "-select_streams", "v:0",
@@ -229,7 +232,7 @@ def _display_size(path: str) -> tuple[int, int] | None:
              *upload_input(path)],
             capture_output=True, text=True, timeout=15)
         stream = (json.loads(r.stdout or "{}").get("streams") or [{}])[0]
-        w, h = int(stream["width"]), int(stream["height"])
+        w, h = round(int(stream["width"]) * shape), int(stream["height"])
     except Exception:
         return None
     rotation = 0.0
@@ -693,6 +696,7 @@ class _Picked(NamedTuple):
     audio_channels: int       # its channels (0: unknown)
     # False: ffprobe couldn't read the file (_streams_for)
     probed: bool = True
+    shape: float = 1.0        # the picture's pixels (pixel_shape)
 
 
 # ffmpeg's words for a stream it has no decoder for (7 and later; 5 and
@@ -799,6 +803,9 @@ _FF_LISTED = re.compile(
     r"^[ \t]*Stream #0:(\d+)(?:\[(0x[0-9a-fA-F]+)\])?(?:\([^)\n]*\))?: "
     r"(Video|Audio|Subtitle|Data|Attachment): ([^\s,]+)([^\n]*)$", re.M)
 _FF_SIZE = re.compile(r", (\d+)x(\d+)\b")
+# "[SAR 1:1 DAR 16:9]", the codec's word, and ", SAR 4:3 DAR 64:27" after
+# it where the container says something else: ffmpeg goes by the latter
+_FF_SAR = re.compile(r"\bSAR (\d+:\d+) DAR ")
 _FF_RATE = re.compile(r", (\d+) Hz\b")
 # a codec name that says nothing (ffprobe's or ffmpeg's)
 _UNNAMED = ("", "none", "unknown")
@@ -811,6 +818,7 @@ class _Listed(NamedTuple):
     id: int | None                  # the container's id (track, PID)
     size: tuple[int, int] | None    # video
     rate: int | None                # audio
+    shape: float = 1.0              # video: its pixels (pixel_shape)
 
 
 def _ffmpeg_numbering(input_path: str) -> dict[int, _Listed] | None:
@@ -837,7 +845,9 @@ def _ffmpeg_numbering(input_path: str) -> dict[int, _Listed] | None:
             kind=m.group(3).lower(), codec=m.group(4),
             id=int(m.group(2), 16) if m.group(2) else None,
             size=(int(size.group(1)), int(size.group(2))) if size else None,
-            rate=int(rate.group(1)) if rate else None)
+            rate=int(rate.group(1)) if rate else None,
+            shape=pixel_shape(next(reversed(_FF_SAR.findall(m.group(5))),
+                                   None)))
     return out or None
 
 
@@ -1017,13 +1027,17 @@ def _pick_streams(input_path: str) -> _Picked:
         raise UnusableMediaError(
             "ffmpeg orientation-normalize: no video stream ffmpeg can "
             "decode")
+    picked = ((listed or {}).get(int(spec[2:])) if spec[2:].isdigit()
+              else None)
+    shape = picked.shape if picked else 1.0
     for _score, _i, index, a in sorted(audio, key=lambda c: c[:2],
                                        reverse=True):
         if _has_packet(input_path, f"0:{index}"):
             return _Picked(video=spec, audio=index,
                            audio_codec=str(a.get("codec_name") or "") or None,
                            audio_rate=int(a.get("sample_rate") or 0),
-                           audio_channels=int(a.get("channels") or 0))
+                           audio_channels=int(a.get("channels") or 0),
+                           shape=shape)
     # No sound to map. Sound in a codec ffmpeg can't decode or doesn't
     # know is the same on every attempt: failed here, not as "no audio
     # track" after the transcription — ours when ffmpeg knows the codec
@@ -1038,7 +1052,7 @@ def _pick_streams(input_path: str) -> _Picked:
         raise UnusableMediaError(
             "ffmpeg orientation-normalize: the only sound is in an "
             "unknown codec")
-    return _Picked(spec, None, None, 0, 0)
+    return _Picked(spec, None, None, 0, 0, shape=shape)
 
 
 def _streams_for(input_path: str) -> _Picked:
@@ -1312,11 +1326,13 @@ def _normalize_orientation(
     # entirely means the burn step is the ONLY lossy AAC pass, and at
     # 320k that's transparent for speech. Audio the MP4 can't hold (AMR,
     # A-law, WMA, …) is AAC 320k here: copied, it failed the normalize.
-    # Cap longest side at `max_side`: 1920, 1080p (no upload is analysed
-    # larger), also a square one's.
-    scale_filter = scale_to_fit(max_side)
     if streams is None:
         streams = _streams_for(input_path)
+    # Cap longest side at `max_side`: 1920, 1080p (no upload is analysed
+    # larger), also a square one's. Pixels that aren't square are made so
+    # here, once: the mezz is what everything after it goes by.
+    scale_filter = (scale_to_fit(max_side) if streams.shape == 1
+                    else square_to_fit(max_side))
 
     # HDR → SDR tonemap. iPhone videos (Dolby Vision / HLG) will clip to
     # pure white without this, because the 8-bit yuv420p output truncates
@@ -2530,26 +2546,50 @@ def smartcam_plan(settings: dict[str, Any]) -> tuple[bool, str]:
             settings.get("smartcam_format", "portrait"))
 
 
-def centre_crop(src: str, dst: str, fmt: str) -> bool:
-    """Crop the centre of `src` to 9:16 (fmt "portrait") or 16:9
-    ("landscape") into `dst` — the fallback when SmartCam can't track
-    anyone. Audio copied. False (and no `dst`) on failure."""
-    w, h = (9, 16) if fmt == "portrait" else (16, 9)
-    crop = (f"crop=trunc(min(iw\\,ih*{w}/{h})/2)*2"
-            f":trunc(min(ih\\,iw*{h}/{w})/2)*2")
+def _mezz_through(src: str, dst: str, vf: str) -> str | None:
+    """`src` (a mezz) through the filter `vf` into another one, `dst`: the
+    same frames, audio copied. None, or why not (and no `dst`)."""
     cmd = [get_ffmpeg_path(), "-hide_banner", "-v", "error", "-y",
            *_threads(), "-i", src,
-           "-map", "0:V:0", "-map", "0:a:0?", "-vf", f"{crop},{_to_tv(src)}",
+           "-map", "0:V:0", "-map", "0:a:0?", "-vf", f"{vf},{_to_tv(src)}",
            "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
            *BT709_TV_ARGS, *_CFR_OWN_RATE, "-c:a", "copy",
            "-movflags", "+faststart", dst]
     result = subprocess.run(cmd, capture_output=True, text=True)
     if result.returncode == 0 and Path(dst).is_file():
-        return True
+        return None
     Path(dst).unlink(missing_ok=True)
-    print(f"[smartcam] centre crop failed (exit {result.returncode}) "
-          f"ffmpeg: {ffmpeg_cause(result.stderr)}", flush=True)
-    return False
+    return (f"(exit {result.returncode}) "
+            f"ffmpeg: {ffmpeg_cause(result.stderr)}")
+
+
+def centre_crop(src: str, dst: str, fmt: str) -> bool:
+    """Crop the centre of `src` to 9:16 (fmt "portrait") or 16:9
+    ("landscape") into `dst` — the fallback when SmartCam can't track
+    anyone. Audio copied. False (and no `dst`) on failure."""
+    w, h = (9, 16) if fmt == "portrait" else (16, 9)
+    failed = _mezz_through(src, dst, (f"crop=trunc(min(iw\\,ih*{w}/{h})/2)*2"
+                                      f":trunc(min(ih\\,iw*{h}/{w})/2)*2"))
+    if failed:
+        print(f"[smartcam] centre crop failed {failed}", flush=True)
+    return failed is None
+
+
+def _square_mezz(mezz: str, work: str | Path) -> str:
+    """The mezz for the v1 burn, which goes by its pixels alone: `mezz`
+    itself, or for one from before the normalize made them square a copy
+    of it in `work` that has square ones."""
+    r = subprocess.run(
+        [get_ffprobe_path(), "-v", "error", "-select_streams", "v:0",
+         "-show_entries", "stream=sample_aspect_ratio", "-of",
+         "csv=p=0", mezz], capture_output=True, text=True, timeout=60)
+    if pixel_shape(r.stdout.strip().rstrip(",")) == 1:
+        return mezz
+    square = str(Path(work) / "mezz_square.mp4")
+    failed = _mezz_through(mezz, square, square_to_fit(1920))
+    if failed:
+        raise RuntimeError(f"making the mezz's pixels square failed {failed}")
+    return square
 
 
 def no_cut_plan(segments: list, subtitles: list[dict], duration: float
@@ -2703,7 +2743,7 @@ def analyze_only(
         # screen recording) is only reframed to 9:16, never zoomed.
         # Landscape → 9:16 is unchanged (face-tracked reframe, zoom 1.1).
         sc_zoom = 1.0
-        if is_vertical_9x16(_display_size(input_path)):
+        if is_vertical_9x16(_display_size(input_path, streams.shape)):
             smartcam = False
             print("[smartcam] source is already vertical 9:16 — kept as "
                   "recorded (no reframe, no zoom)", flush=True)
@@ -2992,7 +3032,7 @@ def analyze_only(
         # The upload's frame as shown and the mezz's (what every render
         # is made from: the ceiling of an export's quality, exports.py
         # export_qualities).
-        "source_size": _size_list(_display_size(input_path)),
+        "source_size": _size_list(_display_size(input_path, streams.shape)),
         "video_size": _size_list(_video_size(normalized_path)),
         "audio_loudness": audio["loudness"],
         "peaks_path": peaks_path if audio["peaks"] else None,
@@ -4324,6 +4364,7 @@ def render_only(
     failed render_r2, see render_to_keys).
     """
     Path(output_dir).mkdir(parents=True, exist_ok=True)
+    normalized_path = _square_mezz(normalized_path, output_dir)
 
     caption_preset = settings.get("caption_preset", "clean")
 
@@ -4669,6 +4710,7 @@ def _render_v1_primary(mezz_path, primary: Path, segments, effects,
     out = primary.parent
     burn_dir = out / "burn"
     burn_dir.mkdir(exist_ok=True)
+    mezz_path = _square_mezz(str(mezz_path), burn_dir)
     extra: dict[str, Any] = web_burn_kwargs(caption_preset)
     if parallelism:
         extra["parallelism"] = parallelism

@@ -966,6 +966,22 @@ def test_ffmpeg_numbering_reads_ffmpegs_listing(tmp_path, monkeypatch):
     assert pipeline._ffmpeg_numbering(str(tmp_path / "in.mp4")) is None
 
 
+@pytest.mark.parametrize("said,shape", [
+    ("640x360 [SAR 1:1 DAR 16:9], 30 fps", 1.0),
+    ("640x360, 30 fps", 1.0),
+    ("1440x1080 [SAR 4:3 DAR 16:9], 25 fps", 4 / 3),
+    ("720x576, SAR 64:45 DAR 16:9, 25 fps", 64 / 45),       # a WebM
+    # the container's word after the codec's: ffmpeg goes by it
+    ("1920x1080 [SAR 1:1 DAR 16:9], 21 kb/s, SAR 4:3 DAR 64:27, 30 fps", 4 / 3),
+])
+def test_the_listing_says_how_wide_a_pixel_is(tmp_path, monkeypatch, said, shape):
+    stub = _stub_ffmpeg(tmp_path, 1, "  Stream #0:0[0x1](und): Video: h264 "
+                        f"(High) (avc1 / 0x31637661), yuv420p, {said}\n")
+    monkeypatch.setattr(pipeline, "get_ffmpeg_path", lambda: stub)
+    got = pipeline._ffmpeg_numbering(str(tmp_path / "in.mp4"))
+    assert got[0].shape == pytest.approx(shape)
+
+
 def test_a_title_that_is_no_utf8_changes_nothing(tmp_path):
     """ffmpeg's dump holds the upload's tags as they are — an AVI's
     Latin-1 title: the stream choice and the audio pre-check read it

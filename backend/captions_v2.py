@@ -552,13 +552,16 @@ def prepare_render(store: Any, job_id: str, job: Any,
 
 
 def probe(path: str) -> dict[str, Any]:
-    """{W, H, rate (ffmpeg rate text), fps, cfr, audio, start, colors
-    (src.ffmpeg_utils.source_colors' fields)}."""
-    from src.ffmpeg_utils import get_ffprobe_path
+    """{W, H, square, rate (ffmpeg rate text), fps, cfr, audio, start,
+    colors (src.ffmpeg_utils.source_colors' fields)}. W x H is the picture
+    as the editor's player shows it: a mezz from before the normalize made
+    the pixels of HDV, DV and the like square still has them stretched
+    (`square` False: build_graph scales it to W x H)."""
+    from src.ffmpeg_utils import get_ffprobe_path, pixel_shape, square_size
     r = subprocess.run(
         [get_ffprobe_path(), "-v", "error", "-show_entries",
-         "stream=codec_type,width,height,r_frame_rate,avg_frame_rate,"
-         "pix_fmt,color_range,color_space:"
+         "stream=codec_type,width,height,sample_aspect_ratio,"
+         "r_frame_rate,avg_frame_rate,pix_fmt,color_range,color_space:"
          "format=start_time", "-of", "json", path],
         capture_output=True, text=True, timeout=60)
     data = json.loads(r.stdout or "{}")
@@ -592,14 +595,18 @@ def probe(path: str) -> dict[str, Any]:
         start = float((data.get("format") or {}).get("start_time") or 0.0)
     except (TypeError, ValueError):
         start = 0.0
-    return {"W": int(v["width"]), "H": int(v["height"]), "rate": text,
+    width, height = int(v["width"]), int(v["height"])
+    shape = pixel_shape(v.get("sample_aspect_ratio"))
+    W, H = ((width, height) if shape == 1
+            else square_size(width, height, shape))
+    return {"W": W, "H": H, "square": shape == 1, "rate": text,
             "fps": float(Fraction(text)), "cfr": cfr,
             "audio": any(s.get("codec_type") == "audio" for s in streams),
             "start": start if math.isfinite(start) else 0.0,
             "colors": {"pix_fmt": v.get("pix_fmt") or "",
                        "color_range": v.get("color_range") or "",
                        "color_space": v.get("color_space") or "",
-                       "width": int(v["width"]), "height": int(v["height"])}}
+                       "width": width, "height": height}}
 
 
 def _num(eff: dict, key: str, default: float) -> float:
@@ -787,6 +794,8 @@ def build_graph(clips: list[dict], src: dict[str, Any], *,
     # encoder's -color_range / -colorspace (_encoder_args).
     colors = src.get("colors")
     to_tv = [to_bt709_tv(colors, untagged=OWN_UNTAGGED)] if colors is not None else []
+    if not src.get("square", True):
+        to_tv.append(f"scale={src['W']}:{src['H']}:flags=lanczos,setsar=1")
     # ffmpeg starts every input at t = 0 (no -copyts), so filter times
     # and -ss positions are source times as the analysis measured them.
     seg = needs_segment_inputs(clips, src["cfr"]) if segment_inputs is None else segment_inputs
