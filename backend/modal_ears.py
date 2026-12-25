@@ -24,6 +24,7 @@ to another one. That is harmless: a call leaves nothing behind.
 """
 from __future__ import annotations
 
+import copy
 import subprocess
 import sys
 import threading
@@ -169,29 +170,81 @@ def sound(flac: bytes) -> Any:
     return x.astype(np.float32) / 32768
 
 
+# Between two sentences, and what a voice may need before and after it.
+PAUSES = dict(min_silence_duration_ms=500, speech_pad_ms=200)
+
+
+def voices(audio: Any, passages: list[tuple[float, float]]
+           ) -> list[dict[str, float]]:
+    """Where somebody speaks in these passages, in pieces of 30 s at most."""
+    if not passages:
+        return []
+    from faster_whisper.vad import VadOptions, get_speech_timestamps
+    return [{k: a + c[k] / 16_000 for k in ("start", "end")}
+            for a, b in passages
+            for c in get_speech_timestamps(
+                audio[int(a * 16_000):int(b * 16_000)],
+                VadOptions(max_speech_duration_s=30, **PAUSES))]
+
+
+def _words(segments: list[Any]) -> list[dict[str, Any]]:
+    return [{"word": w.word, "start": float(w.start), "end": float(w.end),
+             "probability": float(w.probability)}
+            for s in segments for w in s.words or []]
+
+
+def _in_time(found: list[Any], more: list[Any]) -> list[Any]:
+    """Both, by the time of the words: a segment in whose pause others were
+    said comes in two parts."""
+    from itertools import groupby
+    each = sorted(((w, s) for s in [*found, *more] for w in s.words or []),
+                  key=lambda x: x[0].start)
+    out = []
+    for _id, part in groupby(each, key=lambda x: id(x[1])):
+        part = list(part)
+        s, words = part[0][1], [w for w, _s in part]
+        whole = len(words) == len(s.words)
+        s = copy.copy(s)
+        s.words = words
+        s.text = s.text if whole else "".join(w.word for w in words)
+        out.append(s)
+    return out
+
+
 def listen(model: Any, flac: bytes, language: str | None,
            prompt: str | None) -> dict[str, Any]:
-    """What is said in `flac`, and when."""
+    """What is said in `flac`, and when.
+
+    The batched way writes down each window of 30 s once, and now and then
+    skips a sentence of it (in 4 of 21 recordings of some minutes): where
+    there is a voice and no word, it listens once more."""
     from backend import word_times
     audio = sound(flac)
     # Measured against other ways to run it: .github/scripts/ears_compare.py
     # (the commands, the word times and what is heard in silence depend on
     # it).
+    how = dict(batch_size=8, beam_size=5, without_timestamps=False,
+               word_timestamps=True, no_speech_threshold=0.98,
+               # In front of every window: the commands' names, how "äh" is
+               # written.
+               initial_prompt=prompt)
     found, info = model.transcribe(
-        audio, language=language, batch_size=8, beam_size=5,
-        without_timestamps=False, word_timestamps=True,
-        no_speech_threshold=0.98,
-        # In front of every window: the commands' names, how "äh" is written.
-        initial_prompt=prompt,
-        vad_parameters=dict(min_silence_duration_ms=500, speech_pad_ms=200),
+        audio, language=language, **how, vad_parameters=PAUSES,
         # The language that most of the first five windows of 30 s of speech
         # are in, not the first one that seems sure: many films begin with a
         # few words in another one.
         language_detection_segments=5, language_detection_threshold=1.0)
     found = list(found)
-    words = [{"word": w.word, "start": float(w.start), "end": float(w.end),
-              "probability": float(w.probability)}
-             for s in found for w in s.words or []]
+    clips = voices(audio, word_times.unheard(_words(found), audio))
+    if clips:
+        # (over music and noise it repeats itself, and says it heard nobody)
+        more = [s for s in model.transcribe(
+            audio, language=info.language, **how, clip_timestamps=clips)[0]
+            if s.no_speech_prob < 0.6]
+        print(f"[ears] {len(clips)} passages heard once more, "
+              f"{len(_words(more))} words", flush=True)
+        found = _in_time(found, more)
+    words = _words(found)
     if words:
         words = word_times.settle(words, audio)
     segments, at = [], 0
