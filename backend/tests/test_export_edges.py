@@ -1056,11 +1056,11 @@ def lost_answers(monkeypatch):
                 raise Away()
             return out
 
-        def get(job_id):
+        def get(*args):
             if box["saved"] and not box["tries"] and box["reads"] > 0:
                 box["reads"] -= 1
                 raise Away()
-            return get_(job_id)
+            return get_(*args)
         monkeypatch.setattr(impl, "modify", modify)
         monkeypatch.setattr(impl, "get", get)
         return box
