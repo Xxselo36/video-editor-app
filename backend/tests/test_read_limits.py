@@ -174,22 +174,24 @@ def at_once(monkeypatch):
     owners: dict[str, str] = {}
     began, when = [0.0], []
 
-    def slowly(real):
-        def read(job_id, *a, **kw):
-            owner = owners.get(job_id)
+    def slowly(real, whose):
+        def read(what, *a, **kw):
+            owner = whose(what)
             with lock:
                 reading.append(owner)
                 most[0] = max(most[0], max(map(reading.count, reading)))
                 when.append((time.monotonic() - began[0], owner))
             time.sleep(0.02 if owners else 0)
             try:
-                return real(job_id, *a, **kw)
+                return real(what, *a, **kw)
             finally:
                 with lock:
                     reading.remove(owner)
         return read
-    for name in ("get", "modify"):
-        monkeypatch.setattr(store, name, slowly(getattr(store, name)))
+    for name, whose in (("get", owners.get), ("modify", owners.get),
+                        ("status_many", lambda ids: owners.get(ids[0])),
+                        ("list_by_owner", lambda owner: owner)):
+        monkeypatch.setattr(store, name, slowly(getattr(store, name), whose))
 
     async def ask(asked):
         async with httpx.AsyncClient(
@@ -222,6 +224,8 @@ def test_an_account_is_answered_one_after_the_other(
         (me, "GET", f"/jobs/{other}/doc", None),
         (me, "GET", f"/jobs/{other}/subtitles", None),
         (me, "GET", f"/jobs/{one}/captions.srt", None),
+        (me, "GET", "/jobs?fields=summary", None),
+        (me, "GET", f"/jobs/status?ids={one},{other}", None),
         (me, "PATCH", f"/jobs/{one}", {"title": "Anders"}),
         (me, "PATCH", f"/jobs/{other}/doc", {
             "base_rev": 0, "rev": 7, "format": {"aspect": "9:16"}}),
@@ -230,7 +234,7 @@ def test_an_account_is_answered_one_after_the_other(
         (me, "POST", f"/jobs/{one}/edit-segments", SAVED),
         (me, "POST", f"/jobs/{one}/social-caption", {"text": "Neu"}),
         (me, "POST", f"/jobs/{one}/render", {"subtitles": "none"})])
-    assert codes == [200] * 10 + [400]
+    assert codes == [200] * 12 + [400]
     assert most == 1
 
 
