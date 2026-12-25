@@ -383,6 +383,12 @@ def groq(rec: dict, language: str | None = None
     return flat(r["segments"]), r["language"], time.monotonic() - t
 
 
+def heard_words(segments: Any) -> list[dict]:
+    return [{"word": w.word, "start": float(w.start), "end": float(w.end),
+             "probability": float(w.probability)}
+            for s in segments for w in s.words or []]
+
+
 class Own:
     """faster-whisper with one of the ways to run it (`mode`)."""
 
@@ -421,10 +427,38 @@ class Own:
             segs, info = self.model.transcribe(
                 audio, condition_on_previous_text=False,
                 vad_filter="vad" in more, **common)
-        words = [{"word": w.word, "start": float(w.start), "end": float(w.end),
-                  "probability": float(w.probability)}
-                 for s in segs for w in s.words or []]
+        words = heard_words(segs)
+        if "again" in more:         # what it skipped, once more by itself
+            words = self.again(audio, words, info.language, common)
+        if "fit" in more:           # as the service gives them
+            from backend import word_times
+            words = word_times.settle(words, audio)
         return words, info.language, time.monotonic() - t
+
+    def again(self, audio: np.ndarray, words: list[dict], language: str,
+              common: dict) -> list[dict]:
+        """The batched way writes down each window once and now and then
+        skips a sentence of it: every stretch with sound but without words
+        in which there is a voice is heard once more."""
+        from backend import word_times
+        from faster_whisper.vad import VadOptions, get_speech_timestamps
+        clips = [{k: a + c[k] / RATE for k in ("start", "end")}
+                 for a, b in word_times.unheard(words, audio)
+                 for c in get_speech_timestamps(
+                     audio[int(a * RATE):int(b * RATE)],
+                     VadOptions(max_speech_duration_s=30, speech_pad_ms=200,
+                                min_silence_duration_ms=500))]
+        if not clips:
+            return words
+        segs, _info = self.batched.transcribe(
+            audio, clip_timestamps=clips, batch_size=8,
+            **{**common, "language": language})
+        # (over music and noise it repeats itself, and says it heard nobody)
+        more = heard_words(s for s in segs if s.no_speech_prob < 0.6)
+        print(f"   again: {len(clips)} clips, "
+              f"{sum(c['end'] - c['start'] for c in clips):.1f} s, "
+              f"{len(more)} words", flush=True)
+        return sorted(words + more, key=lambda w: w["start"])
 
 
 def line(who: str, rec: dict, m: dict, lang: str, took: float) -> str:
