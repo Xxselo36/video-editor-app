@@ -32,8 +32,8 @@ function fakeVideo() {
   return {
     v,
     srcs,
-    fails: () => {
-      v.error = { code: 4 };
+    fails: (code = 4) => {
+      v.error = { code };
       emit("error");
     },
     loads: () => emit("loadedmetadata"),
@@ -155,6 +155,48 @@ describe("retryVideo: a file that didn't load is loaded again by itself", () => 
     vi.advanceTimersByTime(5 * 60_000);
     f.fails();
     expect(log.failed.map(([n]) => n)).toEqual([1, 2, 1]);
+  });
+
+  it("the server doesn't answer either (a tunnel, a restart): no failure of the file's, tried on; the decoder's is one at once", async () => {
+    const f = fakeVideo();
+    let answers = false;
+    const { log } = watch(f, {
+      answers: () => Promise.resolve(answers),
+      failed: (n) => {
+        log.failed.push([n, 0]);
+        return n >= 2 ? false : undefined;
+      },
+    });
+    const told = () => log.failed.splice(0).map(([n]) => n);
+    for (let i = 0; i < 4; i++) {
+      f.fails();
+      await vi.advanceTimersByTimeAsync(RETRY_MS[i]);
+      expect(f.srcs).toHaveLength(i + 1);
+    }
+    expect(told()).toEqual([0, 0, 0, 0]);
+    // it answers now, that there is no such file
+    answers = true;
+    f.fails();
+    await vi.advanceTimersByTimeAsync(RETRY_MS[4]);
+    f.fails();
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(told()).toEqual([0, 1, 0, 2]);
+    expect(f.srcs).toHaveLength(5);
+    answers = false;
+    f.fails(3);
+    expect(told()).toEqual([1]);
+  });
+
+  it("a file that is there again before the server's answer: no failure", async () => {
+    const f = fakeVideo();
+    let answer: (yes: boolean) => void = () => {};
+    const { log } = watch(f, { answers: () => new Promise((r) => (answer = r)) });
+    f.fails();
+    vi.advanceTimersByTime(RETRY_MS[0]);
+    f.loads();
+    answer(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(log.failed.map(([n]) => n)).toEqual([0]);
   });
 
   it("stopped: nothing more", () => {

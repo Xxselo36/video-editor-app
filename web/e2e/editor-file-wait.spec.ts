@@ -101,6 +101,27 @@ test.describe("the editor's video", TAG, () => {
     await expect(page.getByTestId("preview-updating")).toHaveCount(0);
   });
 
+  test("the connection is gone for a while and the browser doesn't know: the proxy again, no preview built", async ({ page, stub }) => {
+    const job = await stub.seed("review_speech", { proxy: "on", fps: 60, proxy_fps: 30, first_preview: false });
+    const posts = previewPosts(page, job.id);
+    let tries = 0;
+    let gone = true;
+    await page.route("**/proxy-video*", (r) => {
+      if (!gone) return r.fallback();
+      if (r.request().resourceType() !== "fetch") tries++;
+      return r.abort("connectionfailed");
+    });
+    await open(page, job.id);
+    await expect.poll(() => tries, { timeout: 30_000 }).toBeGreaterThanOrEqual(3);
+    await expect(page.getByTestId("preview-updating")).toBeVisible();
+    await expect(video(page)).toHaveAttribute("data-playback", "proxy");
+    gone = false;
+    await expect.poll(() => ready(page), { timeout: 30_000 }).toBeGreaterThanOrEqual(1);
+    await expect(video(page)).toHaveAttribute("data-playback", "proxy");
+    await expect(page.getByTestId("preview-updating")).toHaveCount(0);
+    expect(posts).toEqual([]);
+  });
+
   test("the proxy is gone: the server's preview, asked for once", async ({ page, stub }) => {
     const job = await stub.seed("review_speech", { proxy: "on", fps: 60, proxy_fps: 30, first_preview: false });
     await page.route("**/proxy-video*", (r) => r.fulfill({ status: 404, contentType: "application/json", body: '{"detail":"proxy_not_ready"}' }));

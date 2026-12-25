@@ -43,14 +43,14 @@
  *   - scrubTo shows a trim edge while it is dragged (drag-9).
  *
  * A file that doesn't load (lib/videoRetry) is tried again by itself, the
- * chip says so meanwhile; a proxy that fails twice in a row can't be
- * played (gone, codec): the server's preview then.
+ * chip says so meanwhile; a proxy that fails twice in a row while the
+ * server answers can't be played (gone, codec): its preview then.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "@/i18n";
 import type { MessageKey } from "@/i18n/messages/en";
 import { apiFetch, isMediaReady, mediaUrl, useMediaReady, useMediaUrl } from "@/lib/api";
-import { buildPlan, EditPlayer, probeProxy } from "@/lib/editPlayback";
+import { buildPlan, EditPlayer, probeProxy, serverAnswers } from "@/lib/editPlayback";
 import { sameTimeline, type TimelineSeg } from "@/lib/editSave";
 import { trackSave } from "@/lib/pendingSaves";
 import { retryVideo, type VideoRetry } from "@/lib/videoRetry";
@@ -482,6 +482,7 @@ export function useEditSession({
         // a newer preview that waited for a pause: that one
         return flushSwap() ? null : mediaUrl(jobId, "preview-video", { v: shownVersionRef.current });
       },
+      answers: async () => modeRef.current !== "proxy" || serverAnswers(mediaUrl(jobId, "proxy-video")),
       failed: (n, at) => {
         const proxy = modeRef.current === "proxy";
         lostAtRef.current ??= sourceTimeOf(at, modeRef.current, videoSegmentsRef.current, keptSegments, duration);

@@ -55,7 +55,7 @@ from typing import Any, Collection
 from backend import storage
 
 # The fastest proxy the editor and the project page play themselves: 24,
-# 25, 29.97 and 30 fps (the web's session/previewSync.ts PROXY_MAX_FPS).
+# 25, 29.97 and 30 fps (the web's session/proxyPlays.ts PROXY_MAX_FPS).
 # The analysis makes the proxy of a faster video with every n-th of its
 # frames, so that it stays below (backend/pipeline.py proxy_step).
 PROXY_MAX_FPS = 30.03
@@ -67,7 +67,6 @@ def proxy_playback() -> bool:
     is encoded for them. CLEO_PROXY_VIDEO=0 switches that off: they play
     the cut preview this server makes, after every cut a new one."""
     return os.environ.get("CLEO_PROXY_VIDEO", "").strip() != "0"
-
 
 
 class ConfigError(RuntimeError):

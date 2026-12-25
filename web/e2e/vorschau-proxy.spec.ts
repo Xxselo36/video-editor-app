@@ -206,4 +206,26 @@ test.describe("the Vorschau plays the proxy", TAG, () => {
     await expect.poll(() => video(page).evaluate((v) => (v as HTMLVideoElement).currentTime), { timeout: 15_000 }).toBeGreaterThan(0.5);
     expect(posts).toEqual([]);
   });
+
+  test("the connection is gone for a while and the browser doesn't know: the proxy again, no preview asked for", async ({ page, stub }) => {
+    const job = await stub.seed("review_speech", FAST);
+    const posts = previewPosts(page, job.id);
+    let tries = 0;
+    let gone = true;
+    await page.route("**/proxy-video*", (r) => {
+      if (!gone) return r.fallback();
+      if (r.request().resourceType() !== "fetch") tries++;
+      return r.abort("connectionfailed");
+    });
+    await openVorschau(page, job.id);
+    const frame = page.getByTestId("preview-frame");
+    await expect.poll(() => tries, { timeout: 30_000 }).toBeGreaterThanOrEqual(3);
+    await expect(frame).toHaveAttribute("data-held", "building");
+    gone = false;
+    await expect(frame).not.toHaveAttribute("data-held", /.*/, { timeout: 30_000 });
+    await expect(video(page)).toHaveAttribute("src", /\/proxy-video/);
+    await page.getByTestId("preview-play").click();
+    await expect.poll(() => video(page).evaluate((v) => (v as HTMLVideoElement).currentTime), { timeout: 15_000 }).toBeGreaterThan(0.5);
+    expect(posts).toEqual([]);
+  });
 });

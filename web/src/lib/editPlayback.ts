@@ -533,21 +533,37 @@ export function probeProxy(url: string, timeoutMs = 5000): Promise<boolean> {
 }
 
 async function probeOnce(url: string, timeoutMs: number): Promise<boolean> {
+  const r = await ask(url, timeoutMs);
+  if (!r) return false;
+  if (r.type === "opaqueredirect") return true;
+  if (r.status !== 200 && r.status !== 206) return false;
+  const type = (r.headers.get("content-type") || "").toLowerCase();
+  return !/json|html|text\//.test(type);
+}
+
+/**
+ * Does the server say anything about this file, be it that there is none
+ * (lib/videoRetry `answers`)? Not when nothing comes, nor while it can't
+ * tell (a restart: 5xx, or the hosting's own page; too many requests).
+ */
+export async function serverAnswers(url: string, timeoutMs = 5000): Promise<boolean> {
+  const r = await ask(url, timeoutMs);
+  return r !== null && (r.type === "opaqueredirect" || (r.status < 500 && r.status !== 429));
+}
+
+/** Two bytes of the file; null: no answer. */
+async function ask(url: string, timeoutMs: number): Promise<Response | null> {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
   try {
-    const r = await fetch(url, {
+    return await fetch(url, {
       headers: { Range: "bytes=0-1" },
       cache: "no-store",
       redirect: "manual",
       signal: ctl.signal,
     });
-    if (r.type === "opaqueredirect") return true;
-    if (r.status !== 200 && r.status !== 206) return false;
-    const type = (r.headers.get("content-type") || "").toLowerCase();
-    return !/json|html|text\//.test(type);
   } catch {
-    return false;
+    return null;
   } finally {
     clearTimeout(timer);
     ctl.abort(); // don't download the rest

@@ -568,7 +568,7 @@ class Job:
     def plays_proxy(self) -> bool:
         """Do the editor and the project page play the proxy (and need no
         preview)? They do for one of at most 30 fps, as the web decides
-        (previewSync.ts proxyPlays): a 50 or 60 fps proxy from before
+        (proxyPlays.ts): a 50 or 60 fps proxy from before
         proxy_fps plays as the server's preview."""
         fps = self.proxy_fps or self.mezz_fps
         return bool(fps and fps <= media.PROXY_MAX_FPS and self._has_proxy())

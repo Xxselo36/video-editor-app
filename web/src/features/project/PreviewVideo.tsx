@@ -45,7 +45,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLang, useT } from "@/i18n";
 import { mediaUrl, useMediaUrl } from "@/lib/api";
-import { buildPlan, EditPlayer } from "@/lib/editPlayback";
+import { buildPlan, EditPlayer, serverAnswers } from "@/lib/editPlayback";
 import { audioWarningText } from "@/lib/errors";
 import { useIsDesktop } from "@/lib/useIsDesktop";
 import { retryVideo, type VideoRetry } from "@/lib/videoRetry";
@@ -226,6 +226,7 @@ export default function PreviewVideo({
         if (onProxy) return mediaUrl(job.id, "proxy-video");
         return shown ? mediaUrl(job.id, "preview-video", { v: shown.v }) : null;
       },
+      answers: async () => !now.current.onProxy || serverAnswers(mediaUrl(job.id, "proxy-video")),
       failed: (n, time) => {
         const { onProxy, toSource } = now.current;
         at ??= toSource(time);
