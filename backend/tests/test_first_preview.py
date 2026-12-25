@@ -359,6 +359,10 @@ def test_the_wait_has_a_limit(client, monkeypatch, first_builds):
     job = _proxy_job_without_preview(monkeypatch)
     gate = first_builds["gate"] = threading.Event()
     t0 = time.monotonic()
+    # … and says so: it is on its way, look again in a moment
+    assert (r.json()["code"], r.json()["preview_status"], r.json()["preview_version"]) == (
+        "preview_not_ready", "building", 0)
+    assert r.headers["retry-after"] == "10"
     r = _get(client, job.id, v=0)
     assert r.status_code == 409 and time.monotonic() - t0 < 5
     gate.set()
@@ -375,6 +379,9 @@ def test_a_failed_first_build_answers_at_once(client, monkeypatch, first_builds)
     job = _proxy_job_without_preview(monkeypatch)
     first_builds["fail"] = True
     t0 = time.monotonic()
+    assert (r.json()["code"], r.json()["preview_status"], r.json()["preview_error"]) == (
+        "preview_not_ready", "failed", "encode_failed")
+    assert "retry-after" not in r.headers
     r = _get(client, job.id, v=0)
     assert r.status_code == 409 and time.monotonic() - t0 < 5
     j = client.get(f"/jobs/{job.id}").json()

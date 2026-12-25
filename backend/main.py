@@ -8284,6 +8284,8 @@ async def preview_video(job_id: str, v: str | None = None,
             and _version_of(v) in (None, int(job.preview_version or 0))):
         job = await _await_first_preview(job)
     return await run_in_threadpool(_preview_response, job, v)
+# Not there by then, others are built first: ask again after this long.
+_PREVIEW_RETRY_S = 10
 
 
 # How long GET /preview-video waits for a job's first preview, and how
@@ -8304,7 +8306,7 @@ async def _await_first_preview(job: Job) -> Job:
     stored timeline has no preview yet (_build_stored_preview: not
     after a failure for it) — at most _first_preview_wait_s(). Returns
     the job as it is then; still without a preview, the answer is 409
-    as before.
+    preview_not_ready with its preview_status (_preview_response).
 
     Whether to start one is decided on the job as stored at that moment
     (a build that just ended has stored its preview or its failure
@@ -8368,7 +8370,13 @@ def _preview_response(job: Job, v: str | None):
     # Legacy job: prefer the cut preview, fall back to the normalized file.
     path = job.preview_path if job.preview_path else job.normalized_path
     if not path or not Path(path).exists():
-        raise HTTPException(409, "preview video not ready")
+        # The first preview still isn't there (_await_first_preview): it
+        # says why, and when to ask again while one is being built.
+        state = _preview_fields(job)
+        raise ApiRefusal(
+            409, "preview_not_ready", preview_version=cur, **state,
+            headers={"Retry-After": str(_PREVIEW_RETRY_S)}
+            if state["preview_status"] == "building" else None)
     return FileResponse(
         path=path,
         media_type="video/mp4",
