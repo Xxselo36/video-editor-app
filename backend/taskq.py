@@ -292,16 +292,11 @@ def groq_budget_s() -> float:
     return max(0.0, _float("CLEO_GROQ_ASH_BUDGET", 160_000.0))
 
 
-def est_audio_s(charged_s: float | None,
-                spoken_language: str | None = None) -> float:
-    """Estimated Groq audio-seconds of an analysis: two passes until the
-    language is known, one when the uploader picked it (settings
-    .spoken_language, backend/whisper_groq.py); 10 s minimum per request,
-    a request per 5 min."""
-    from backend.whisper_groq import SPOKEN_LANGUAGES
+def est_audio_s(charged_s: float | None) -> float:
+    """Estimated Groq audio-seconds of an analysis: 10 s minimum per
+    request, a request per 5 min (backend/whisper_groq.py)."""
     s = max(0.0, float(charged_s or 0.0))
-    passes = 1 if spoken_language in SPOKEN_LANGUAGES else 2
-    return float(passes * (math.ceil(s) + 5 * math.ceil(s / 300.0)))
+    return float(math.ceil(s) + 5 * math.ceil(s / 300.0))
 
 
 # ── in-process wake-ups ──────────────────────────────────────────────

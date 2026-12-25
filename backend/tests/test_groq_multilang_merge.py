@@ -1,4 +1,5 @@
-"""The two-pass (auto + English) Groq merge: a word spoken across a
+"""The two-pass (auto + English) merge, where the words come with a
+probability (Groq's don't: then one pass). A word spoken across a
 5 s bucket boundary must not come out twice when the two buckets pick
 different passes (owner report: "…ob es gleich funktioniert.
 funktioniert.")."""
@@ -51,6 +52,23 @@ def test_different_words_that_overlap_across_a_switch_keep_the_first(monkeypatch
     en = [("So", 8.0, 8.5, 0.1), ("OK", 10.01, 10.4, 0.5),
           ("yes", 12.0, 12.2, 0.9)]
     assert _run(monkeypatch, auto, en) == ["Also", "Okay", "yes"]
+
+
+def test_words_without_a_probability_are_heard_once(monkeypatch):
+    """They can't be weighed against another pass: no second request."""
+    asked = []
+
+    def hear(path, initial_prompt=None, language=None):
+        asked.append(language)
+        return _pass("de", [("Hallo", 0.1, 0.5, 1.0), ("Welt", 0.6, 1.0, 1.0)])
+    monkeypatch.setattr(wg, "transcribe_via_groq", hear)
+    res = wg.transcribe_via_groq_multilang("x.wav", initial_prompt="p")
+    assert asked == [None] and res["language"] == "de"
+    assert [w["word"] for w in res["segments"][0]["words"]] == ["Hallo", "Welt"]
+
+
+def test_a_pass_that_heard_nothing_is_followed_by_the_english_one(monkeypatch):
+    assert _run(monkeypatch, [], [("Hello", 0.1, 0.5, 1.0)]) == ["Hello"]
 
 
 def test_drop_boundary_duplicates_counts():

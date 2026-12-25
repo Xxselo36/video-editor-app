@@ -12,10 +12,10 @@ Requires GROQ_API_KEY env var. Get one free-tier at console.groq.com.
 MULTI-LANGUAGE STRATEGY (transcribe_via_groq_multilang):
   Whisper picks ONE language per file when language=None. In mixed
   DE/EN videos this transliterates the minority language into the
-  majority (English 'I hope' → German 'Ich hoffe' etc). We run two
-  passes (auto + explicit en), then per 5-second time bucket pick the
-  pass with higher average word probability. Doubles the Groq bill
-  but produces the correct language per region.
+  majority (English 'I hope' → German 'Ich hoffe' etc). Where the words
+  come with a probability, we run two passes (auto + explicit en), then
+  per 5-second time bucket pick the pass with higher average word
+  probability. Groq sends none, so it gets one request per piece.
 """
 from __future__ import annotations
 
@@ -624,7 +624,7 @@ def transcribe_via_groq_multilang(
     bucket_seconds: float = 5.0,
     initial_prompt_en: str | None = None,
 ) -> dict[str, Any] | None:
-    """Two-pass Whisper for mixed-language audio.
+    """Two-pass Whisper for mixed-language audio, where it can do any good.
 
     Runs one pass with auto-detected language (usually the dominant
     language of the file) and a second explicit English pass. Groups
@@ -638,8 +638,10 @@ def transcribe_via_groq_multilang(
     the auto-detected language for compatibility with filler word
     lookup.
 
-    Cost: 2× Groq bill (~$0.22/hr instead of $0.11/hr). For a 10min
-    video that's ~$0.037. Trade-off for correct multi-language text.
+    Words without a probability can't be weighed against each other: then
+    the first pass is the result. That is so with Groq (Dec 2026; the
+    second pass changed nothing in half an hour of recordings in four
+    languages, for as many requests again).
     """
     forced = _SPOKEN_LANGUAGE.get()
     if forced:
@@ -673,6 +675,10 @@ def transcribe_via_groq_multilang(
     if detected_lang == "en":
         print("[groq] auto pass detected 'en' — skipping second pass",
               flush=True)
+        return pass_auto
+    heard = [w for seg in pass_auto.get("segments") or []
+             for w in seg.get("words") or []]
+    if heard and all(w.get("probability", 1.0) == 1.0 for w in heard):
         return pass_auto
 
     # The forced-English pass gets its own prompt (no German example
