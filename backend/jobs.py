@@ -703,9 +703,9 @@ class Job:
                           if self.filmstrip_meta
                           and (self.filmstrip_key or self.edit_ended_at)
                           else None),
-            # UX10: the frame rate of the video the editor plays and the
-            # renders cut (mezz_fps): the editor's trim frame grid. Named
-            # without "mezz" — no storage name in the public JSON.
+            # UX10: the frame rate of the video the renders cut
+            # (mezz_fps): the editor's trim frame grid. Named without
+            # "mezz" — no storage name in the public JSON.
             "fps": self.mezz_fps,
             # … and of the proxy, which can have fewer frames. Not named:
             # it has the same rate (analysed before proxy_fps).
