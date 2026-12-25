@@ -12,8 +12,8 @@
  * round the button with aria-busy on the frame — 10 s without any of
  * the file (a preview the server still builds) also says so in words.
  * PreviewVideo draws its captions into the same player; the proxy it
- * plays jumps over the cuts by itself (`joins`): how far it has played is
- * then the edit's (`progress`), and the short wait of a jump no wait.
+ * plays jumps over the cuts: how far it has played is then the edit's
+ * (`progress`).
  *
  * Full screen (the owner, 2026-11): a small round button in the frame's
  * top corner, there while it plays too (a mouse: on hover, as the play
@@ -54,10 +54,6 @@ import s from "./player.module.css";
 
 /** No file after this long: "the preview is still being prepared". */
 const PREPARING_MS = 10_000;
-
-/** `joins`: the video waits for data while it plays only after this long
- *  (a jump over a cut takes a moment too). */
-const JUMP_MS = 300;
 
 /** Full screen and playing: the controls and a mouse's pointer go after
  *  this long without the pointer moving or a key (a mouse in a frame that
@@ -116,8 +112,6 @@ export type PlayerProps = {
   held?: "building" | "failed";
   /** Play tapped while "building": it is wanted now. */
   onHeldPlay?: () => void;
-  /** It jumps over the cuts by itself (PreviewVideo's proxy). */
-  joins?: boolean;
   /** How far it has played (0..1); unset: as far as the file has. */
   progress?: () => number;
   /** The black over the picture that a clip's fades drive (EditPlayer). */
@@ -137,25 +131,14 @@ export function Player({
   note,
   held,
   onHeldPlay,
-  joins,
   progress,
   fadeRef,
   still,
 }: PlayerProps) {
   const t = useT();
   const fillRef = useRef<HTMLSpanElement>(null);
-  const { playing, empty } = playback;
+  const { playing, busy, empty } = playback;
   const building = held === "building";
-
-  const jumping = !!joins && playing && playback.busy;
-  const [slow, setSlow] = useState(false);
-  if (slow && !jumping) setSlow(false);
-  useEffect(() => {
-    if (!jumping) return;
-    const timer = window.setTimeout(() => setSlow(true), JUMP_MS);
-    return () => window.clearTimeout(timer);
-  }, [jumping]);
-  const busy = playback.busy && (!jumping || slow);
 
   // Nothing of the file for PREPARING_MS (a preview being built, or the
   // request for it waits): the note shows until the file starts coming.

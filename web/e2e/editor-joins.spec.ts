@@ -491,7 +491,10 @@ test.describe("proxy playback: no cut frame at any join (wordcuts10)", TAG, () =
     await openVorschau(page, job.id, { query: "?captions=v2" });
     const video = page.getByTestId("preview-video");
     await expect(video).toHaveAttribute("src", /proxy-video/);
-    await expect.poll(() => video.evaluate((v) => (v as HTMLVideoElement).readyState), { timeout: 30_000 }).toBeGreaterThanOrEqual(1);
+    // (the edit's first frame on screen)
+    await expect
+      .poll(() => video.evaluate((el) => (el as HTMLVideoElement).readyState >= 2 && !(el as HTMLVideoElement).seeking), { timeout: 30_000 })
+      .toBe(true);
     const run = await playThrough(page, segs, VORSCHAU);
     const r = check(run, segs, 2, grid);
     test.info().annotations.push({ type: "joins", description: JSON.stringify({ ...r, cut: r.cut.slice(0, 20), frames: run.frames.length }) });

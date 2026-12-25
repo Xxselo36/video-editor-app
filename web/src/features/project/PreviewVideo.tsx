@@ -100,13 +100,13 @@ export default function PreviewVideo({
   const t = useT();
   const lang = useLang();
   const videoRef = useRef<HTMLVideoElement>(null);
-  const playback = usePlayback(videoRef);
+  const wantsProxy = !proxyFailed && playsProxy(job) && !!job.edit_segments?.length;
+  const playback = usePlayback(videoRef, wantsProxy);
   const optIn = useCaptionsV2();
   const phone = !useIsDesktop();
 
   // The proxy, or the server's preview: decided anew only while it stands
   // (a server may say it has a proxy after an update).
-  const wantsProxy = !proxyFailed && playsProxy(job) && !!job.edit_segments?.length;
   const [onProxy, setOnProxy] = useState(wantsProxy);
   if (onProxy !== wantsProxy && (proxyFailed || !playback.playing)) setOnProxy(wantsProxy);
   const proxySrc = useMediaUrl(job.id, "proxy-video");
@@ -298,7 +298,6 @@ export default function PreviewVideo({
       kind="preview"
       held={held}
       onHeldPlay={playNow}
-      joins={onProxy}
       progress={onProxy ? progress : undefined}
       fadeRef={fadeRef}
       overlay={

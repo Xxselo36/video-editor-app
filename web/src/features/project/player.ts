@@ -5,7 +5,7 @@
  * shows, and how it goes full screen. Pure, but usePlayback, which reads
  * the element.
  */
-import { useCallback, useSyncExternalStore, type RefObject } from "react";
+import { useCallback, useRef, useSyncExternalStore, type RefObject } from "react";
 import type { Fetched } from "@/features/editor/state/docFetch";
 import type { EditorSeg } from "@/features/editor/timeline/mechanics";
 import type { JobStatus, SavedSeg } from "@/features/jobs/types";
@@ -79,22 +79,48 @@ const MEDIA_EVENTS = [
 
 export type Playback = { playing: boolean; busy: boolean; empty: boolean };
 
-/** What the <video> behind `videoRef` is doing, kept current by its media events. */
-export function usePlayback(videoRef: RefObject<HTMLVideoElement | null>): Playback {
+/** A video that jumps over cuts by itself waits for data only after this long. */
+const JUMP_MS = 300;
+
+/**
+ * What the <video> behind `videoRef` is doing, kept current by its media
+ * events. `joins`: it jumps over the cuts by itself (the proxy); the
+ * moment a jump takes is no wait — nor a render, which would come just as
+ * the player times the next one.
+ */
+export function usePlayback(videoRef: RefObject<HTMLVideoElement | null>, joins = false): Playback {
+  const slow = useRef(false);
   const subscribe = useCallback(
     (changed: () => void) => {
       const v = videoRef.current;
       if (!v) return () => {};
-      for (const e of MEDIA_EVENTS) v.addEventListener(e, changed);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const onEvent = () => {
+        if ((playbackOf(v) & (PLAYING | BUSY)) !== (PLAYING | BUSY)) {
+          clearTimeout(timer);
+          timer = undefined;
+          slow.current = false;
+        } else
+          timer ??= setTimeout(() => {
+            slow.current = true;
+            changed();
+          }, JUMP_MS);
+        changed();
+      };
+      for (const e of MEDIA_EVENTS) v.addEventListener(e, onEvent);
       return () => {
-        for (const e of MEDIA_EVENTS) v.removeEventListener(e, changed);
+        clearTimeout(timer);
+        for (const e of MEDIA_EVENTS) v.removeEventListener(e, onEvent);
       };
     },
     [videoRef],
   );
   const bits = useSyncExternalStore(
     subscribe,
-    () => playbackOf(videoRef.current),
+    () => {
+      const now = playbackOf(videoRef.current);
+      return joins && now & PLAYING && !slow.current ? now & ~BUSY : now;
+    },
     () => 0,
   );
   return { playing: (bits & PLAYING) !== 0, busy: (bits & BUSY) !== 0, empty: (bits & EMPTY) !== 0 };
