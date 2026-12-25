@@ -63,7 +63,9 @@ CHANNEL = "cleocuts-analyze"
 # Analysis-relevant settings of the API box the container gets too
 # (non-secret, the API sends them per call; the keys come from the
 # Modal secret). CLEO_PROXY_VIDEO: the editor plays the proxy, so the
-# analysis makes no first preview (pipeline.first_preview_wanted).
+# analysis makes no first preview (pipeline.first_preview_wanted) and a
+# proxy of at most 30 fps (pipeline.proxy_step). It always travels: an
+# API that doesn't send it is from before it was on by default.
 FORWARD_ENV = ("CLEO_DISFLUENT_PROMPT", "CLEO_SUSTAINED_VOWEL_CUTS",
                "CLEO_GROQ_MAX_RETRY_WAIT", "CLEO_GROQ_DEBUG",
                "CLEO_CAPTION_PRESETS_LIVE", "CLEO_PROXY_VIDEO",
@@ -94,17 +96,19 @@ _PROBE_SCAN_S = 900.0
 
 
 def forward_env() -> dict[str, str]:
-    """The API's values of FORWARD_ENV (what it sends with a call), and
-    who writes down what is said, also where only the API can tell."""
-    from backend import ears
+    """The API's values of FORWARD_ENV (what it sends with a call). What it
+    goes by itself in two of them, also where they aren't set: only it can
+    tell."""
+    from backend import ears, media
     return {**{k: os.environ[k] for k in FORWARD_ENV if k in os.environ},
+            "CLEO_PROXY_VIDEO": "1" if media.proxy_playback() else "0",
             "CLEO_EARS": ears.engine()}
 
 
 def apply_env(env: dict[str, str] | None) -> None:
     """In the container, per call: FORWARD_ENV as the API has them (a
     warm container must not keep the previous call's values)."""
-    env = env or {}
+    env = {"CLEO_PROXY_VIDEO": "0", **(env or {})}
     for k in FORWARD_ENV:
         if k in env:
             os.environ[k] = str(env[k])

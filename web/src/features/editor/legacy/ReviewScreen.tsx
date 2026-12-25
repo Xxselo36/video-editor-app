@@ -45,6 +45,7 @@ export function ReviewScreen({
   cutRanges,
   duration,
   fps = null,
+  proxyFps = null,
   onChange,
   onApply,
   onBack,
@@ -67,9 +68,10 @@ export function ReviewScreen({
   formatWarning?: string | null;
   cutRanges: CutRange[];
   duration: number;
-  /** GET /jobs/{id} fps (the mezzanine's rate): the proxy player's frame
-   *  grid; null: it measures the frames. */
+  /** GET /jobs/{id} fps (the mezzanine's rate) and proxy_fps: the proxy
+   *  player's frame grid; null: it measures the frames. */
   fps?: number | null;
+  proxyFps?: number | null;
   onChange: (p: Phrase[]) => void;
   onApply: () => void;
   onBack: () => void;
@@ -82,7 +84,6 @@ export function ReviewScreen({
     fadeRef,
     videoSrc,
     mode,
-    onVideoError,
     keptSegments,
     videoSegments,
     editSegs,
@@ -97,7 +98,7 @@ export function ReviewScreen({
     seekToPhrase,
     seekOriginal,
     togglePlay,
-  } = useEditSession({ jobId, savedSegments, previewSegments, previewVersion, hasProxy, cutRanges, duration, fps, onApply, editRev });
+  } = useEditSession({ jobId, savedSegments, previewSegments, previewVersion, hasProxy, cutRanges, duration, fps, proxyFps, onApply, editRev });
   const transcriptScrollRef = useRef<HTMLDivElement>(null);
   const [currentTime, setCurrentTime] = useState(0);
   const [activeIdx, setActiveIdx] = useState<number | null>(null);
@@ -257,9 +258,6 @@ export function ReviewScreen({
           src={videoSrc ?? undefined}
           data-playback={mode}
           data-testid="editor-video"
-          // The proxy can't be played after all (gone, codec): fall back
-          // to the server-built preview.
-          onError={onVideoError}
           controls
           // No download (it would be the source or a draft preview, not
           // the export), no speed menu (in proxy mode it would show the

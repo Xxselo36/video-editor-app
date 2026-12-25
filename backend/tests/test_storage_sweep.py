@@ -185,7 +185,7 @@ KEPT_FIELDS = {
     "created_at", "render_started_at", "analysis_started_at",
     "queue_position", "render_gen", "output_keys", "thumb_key",
     "media_bytes", "media_store", "processing_warnings", "format_warning",
-    "doc_rev", "mezz_fps", "mezz_cfr", "source_size", "video_size",
+    "doc_rev", "mezz_fps", "mezz_cfr", "proxy_fps", "source_size", "video_size",
     "made_square", "poster_key", "filmstrip_meta", "caption_engine",
     "renders_ok",
     "render_times", "social_caption_edited", "export_captions",
@@ -237,7 +237,7 @@ def test_the_finished_video_works_on(client, clock, page):
     assert {k for k in was if was[k] != now[k]} == {
         "peaks", "font_subsets", "cut_ranges", "scene_events",
         "cut_suggestions", "audio_warnings", "audio_warning_codes",
-        "audio_levels", "has_doc", "preview_status"}
+        "audio_levels", "has_doc", "has_proxy", "preview_status"}
     assert set(was) == set(now)
     assert now["download_names"]["primary"] == "mein_take_cleocuts_9x16.mp4"
     assert now["social_caption_edited"] == "Mein Text"

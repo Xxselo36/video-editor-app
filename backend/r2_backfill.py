@@ -290,6 +290,8 @@ def _legacy_commit(job: Job, fields: dict[str, Any]):
         for f in _LEGACY_SINGLE:
             if f in fields and getattr(cur, f) is None:
                 commit[f] = fields[f]
+        if "proxy_key" in commit and "proxy_fps" in fields:
+            commit["proxy_fps"] = fields["proxy_fps"]
         if ("preview_key" in fields and cur.preview_key is None
                 and cur.preview_version == job.preview_version):
             commit["preview_key"] = fields["preview_key"]
@@ -402,6 +404,7 @@ def backfill_job(job: Job, *, dry_run: bool = False,
                     _remember_proxy_failure(job)
                     continue
                 it["path"] = tmp_proxy
+                it["fps"] = pipeline._proxy_fps(str(tmp_proxy), job.mezz_fps)
             if it.get("alias"):
                 continue
             uploaded.append(it["key"])
@@ -497,6 +500,8 @@ def _commit_fields(job: Job, items: list[dict[str, Any]],
             fields["thumb_key"] = key
         else:
             fields[field] = key
+            if it.get("fps"):   # a proxy made now (pipeline.proxy_step)
+                fields["proxy_fps"] = round(it["fps"], 4)
     if output_keys:
         # primary first: the order of the download buttons.
         fields["output_keys"] = {"primary": output_keys.pop("primary"),

@@ -436,6 +436,19 @@ def test_backfill_proxy_failure_is_reported_and_remembered(
     assert second["jobs"] == 1                     # the batch moves on
 
 
+def test_a_proxy_the_backfill_makes_says_its_rate(r2, tmp_path):
+    """Of a 60 fps project it has every second frame, as the analysis'
+    (pipeline.proxy_step): the project says so, and is played directly."""
+    from test_proxy_rate import clip
+    job, jd = _legacy_job(tmp_path, proxy=False)
+    clip(jd / "normalized.mp4", "60", 60)
+    store.update(job.id, mezz_fps=60.0)
+    r2_backfill.run(echo=lambda line: None)
+    got = store.get(job.id)
+    assert (got.proxy_key, got.proxy_fps) == (f"jobs/{job.id}/proxy.mp4", 30.0)
+    assert got.plays_proxy()
+
+
 def test_delete_local_needs_a_verified_copy_of_every_file(
         r2, tmp_path, monkeypatch):
     """Minor 1: after a lazy mezz backfill (mezz_key only) the local

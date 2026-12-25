@@ -16,6 +16,7 @@ const {
   previewBehind,
   previewOutdated,
   startJobPoll,
+  AGAIN_MS,
   BUILD_MAX_MS,
   PREVIEW_ERRORS,
   REQUEST_MS,
@@ -398,7 +399,7 @@ describe("the preview of the stored timeline", () => {
     expect(ev.failed).toEqual([]);
   });
 
-  it(`POST /preview refused for good (500, 503): given up after ${PREVIEW_ERRORS} answers in a row, nothing more asked`, async () => {
+  it(`POST /preview refused for good (500, 503): given up after ${PREVIEW_ERRORS} answers in a row, then one ask now and then, until it is there`, async () => {
     for (const status of [500, 503]) {
       const srv = backend(cut("stale"));
       srv.post = () => json({ detail: "server_error" }, status);
@@ -412,9 +413,22 @@ describe("the preview of the stored timeline", () => {
       expect(srv.posts).toBe(PREVIEW_ERRORS);
       expect(ev.failed).toEqual([true]);
       const gets = srv.gets;
-      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      await vi.advanceTimersByTimeAsync(AGAIN_MS - 5_000);
       expect(srv.posts).toBe(PREVIEW_ERRORS);
       expect(srv.gets).toBe(gets);
+      // after about 1, 2 and 4 minutes more: one ask each, the note stays
+      await vi.advanceTimersByTimeAsync(9 * 60_000);
+      expect(srv.posts).toBe(PREVIEW_ERRORS + 3);
+      expect(srv.gets).toBe(gets + 3);
+      expect(ev.failed).toEqual([true]);
+      // the server is well again: the next ask builds it
+      srv.post = () => {
+        srv.job = cut("ready", { preview_segments: [[0, 5], [8, 12]], preview_version: 2 });
+        return json({ preview_status: "building" });
+      };
+      await vi.advanceTimersByTimeAsync(9 * 60_000);
+      expect(lastJob(ev.loads)?.preview_version).toBe(2);
+      expect(ev.failed).toEqual([true, false]);
       poll.stop();
     }
   });
@@ -448,9 +462,10 @@ describe("the preview of the stored timeline", () => {
     expect(srv.gets).toBeGreaterThan(400);
     await vi.advanceTimersByTimeAsync(12_000);
     expect(ev.failed).toEqual([true]);
-    const gets = srv.gets;
+    // (looked at now and then, not followed again)
     await vi.advanceTimersByTimeAsync(10 * 60_000);
-    expect(srv.gets).toBe(gets);
+    const gets = srv.gets;
+    expect(gets).toBeLessThan(460);
     expect(srv.posts).toBe(0);
     // a newer cut: followed again
     srv.job = cut("building", { edit_rev: 5 });
@@ -476,6 +491,54 @@ describe("the preview of the stored timeline", () => {
     await flush();
     expect(srv.posts).toBe(2);
     expect(ev.failed).toEqual([true, false]);
+  });
+});
+
+describe("a job whose proxy the Vorschau plays", () => {
+  const proxied = { has_proxy: true, fps: 30 };
+
+  it("no preview is asked for or followed, whatever its state: nothing plays it", async () => {
+    for (const status of ["stale", "building", "failed"] as const) {
+      for (const rates of [proxied, { has_proxy: true, fps: 60, proxy_fps: 30 }]) {
+        const srv = backend(cut(status, rates));
+        const { ev, on } = events();
+        const poll = startJobPoll(`j-x${status}${rates.fps}`, on);
+        await flush();
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect([srv.gets, srv.posts], status).toEqual([1, 0]);
+        expect(ev.failed).toEqual([]);
+        poll.stop();
+      }
+    }
+  });
+
+  it("no proxy, or one too fast for the player: the preview is asked for", async () => {
+    for (const rates of [{ has_proxy: false, fps: 30 }, { has_proxy: true, fps: 60 }, { fps: 30 }]) {
+      const srv = backend(cut("stale", rates));
+      const { on } = events();
+      const poll = startJobPoll("j-y", on);
+      await flush();
+      expect(srv.posts, JSON.stringify(rates)).toBe(1);
+      poll.stop();
+    }
+  });
+
+  it("the proxy couldn't be played there (needPreview): asked for at once, followed until it is there", async () => {
+    const srv = backend(cut("stale", proxied));
+    const { ev, on } = events();
+    const poll = startJobPoll("j-z", on);
+    stop = poll.stop;
+    await flush();
+    expect(srv.posts).toBe(0);
+    poll.needPreview();
+    await flush();
+    expect(srv.posts).toBe(1);
+    srv.job = cut("ready", { ...proxied, preview_segments: [[0, 5], [8, 12]], preview_version: 2 });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(lastJob(ev.loads)?.preview_version).toBe(2);
+    const gets = srv.gets;
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(srv.gets).toBe(gets);
   });
 });
 

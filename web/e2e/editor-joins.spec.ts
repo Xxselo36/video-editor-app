@@ -5,7 +5,10 @@
  * frame at a join is fine.
  *
  * The proxy here is a frame-numbered video (ffmpeg drawtext: frame number
- * and time burned in, 30 fps, a keyframe a second, like the real proxy),
+ * and time burned in, 30 fps, a keyframe a second, like the real proxy;
+ * for the proxy of a 50, 59.94 or 60 fps video, every second frame of it,
+ * 25, 29.97 or 30 fps — its clips start and end on odd frames too, which
+ * that proxy doesn't have),
  * served for the job's /proxy-video with ranges. The timeline has 60+ clips
  * (0.1–0.8 s, frame-exact and ms edges, splits, one reordered pair), and a
  * probe on requestVideoFrameCallback records every presented frame's
@@ -37,31 +40,35 @@ import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
 import { openWithStorage } from "./support/app";
+import { openVorschau } from "./support/vorschau";
 
 // (@alone: see playwright.config.ts)
 const TAG = { tag: ["@editor-v2", "@alone"] };
 // A trace screenshots every frame: that load is not what is measured here.
 test.use({ trace: "off" });
 const TOUR_DONE = { "cleocuts.editor.tourDone.v1": "1" };
-const FPS = 30;
+/** The proxy's frames: `fps` a second, each the video's `every`-th one. */
+type Grid = { fps: number; every: number };
+const AT_30: Grid = { fps: 30, every: 1 };
 
 /** The frame-numbered proxy (built once per machine; ~2 MB). */
-function frameVideo(): Buffer {
+function frameVideo({ fps }: Grid = AT_30): Buffer {
+  const rate = Number.isInteger(fps) ? String(fps) : "30000/1001";
   const dir = join(tmpdir(), "cleocuts-e2e");
-  const file = join(dir, "frames-v1.webm");
+  const file = join(dir, fps === 30 ? "frames-v1.webm" : `frames-v1-${rate.replace("/", "x")}.webm`);
   if (!existsSync(file)) {
     mkdirSync(dir, { recursive: true });
-    const tmp = join(dir, `frames-v1.${process.pid}.tmp.webm`);
+    const tmp = join(dir, `frames-v1-${rate.replace("/", "x")}.${process.pid}.tmp.webm`);
     const text =
       "drawtext=text='%{frame_num}':x=(w-tw)/2:y=(h-th)/2:fontsize=96:fontcolor=white," +
       "drawtext=text='%{pts\\:hms}':x=20:y=40:fontsize=28:fontcolor=0xFFD166";
     const run = (vf: string[]) =>
       execFileSync("ffmpeg", [
         "-y", "-loglevel", "error",
-        "-f", "lavfi", "-i", "color=c=0x202830:s=360x640:r=30:d=36",
+        "-f", "lavfi", "-i", `color=c=0x202830:s=360x640:r=${rate}:d=36`,
         "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=36",
         ...vf,
-        "-c:v", "libvpx", "-b:v", "400k", "-g", "30", "-deadline", "realtime", "-cpu-used", "16",
+        "-c:v", "libvpx", "-b:v", "400k", "-g", String(Math.round(fps)), "-deadline", "realtime", "-cpu-used", "16",
         "-c:a", "libvorbis", "-f", "webm", tmp,
       ]);
     try {
@@ -98,15 +105,20 @@ type Seg = { start: number; end: number; speed?: number };
 
 /** 60+ short clips over the 35 s clip: frame-exact edges (trims) and ms
  *  edges (text cuts) by turns, every 9th a split, one reordered pair. */
-function manyClips(speedAt?: (i: number) => number): Seg[] {
+function manyClips(speedAt?: (i: number) => number, { fps, every }: Grid = AT_30): Seg[] {
+  // (a fast video's cuts, as the editor's trims store them: on its own
+  // frames, a start and an end on an odd one by turns)
+  const onFrame = (x: number, odd: number) => (Math.round(x * fps) * every + (odd % every)) / (fps * every);
   const lens = [0.1, 0.37, 0.2, 0.5, 0.8, 0.133, 0.3];
   const gaps = [0.1, 0.3, 0.15, 0.2];
   const out: Seg[] = [];
   let t = 0.5;
   for (let i = 0; t < 33.5; i++) {
-    const snap = (x: number) => (i % 2 ? Math.round(x * FPS) / FPS : Math.round(x * 1000) / 1000);
-    const start = snap(t);
-    const end = snap(t + lens[i % lens.length]);
+    const snap = (x: number, odd: number) =>
+      every > 1 ? onFrame(x, odd) : i % 2 ? Math.round(x * fps) / fps : Math.round(x * 1000) / 1000;
+    // (a split starts on the frame the clip before it ends on)
+    const start = every > 1 && i % 9 === 5 ? out[i - 1].end : snap(t, i);
+    const end = snap(t + lens[i % lens.length], i >> 1);
     out.push({ start, end, ...(speedAt ? { speed: speedAt(i) } : {}) });
     t = i % 9 === 4 ? end : end + gaps[i % gaps.length];
   }
@@ -118,9 +130,13 @@ function manyClips(speedAt?: (i: number) => number): Seg[] {
 type Frame = [mediaTime: number, presented: number, presentationTime: number, expectedDisplayTime?: number, callbackAt?: number, clock?: number];
 type Run = { frames: Frame[]; raf: number[]; seeks?: [at: number, to: number][]; rafClock?: number[] };
 
+/** The editor's player, and the project page's (the same EditPlayer). */
+const EDITOR = { video: "editor-video", play: "ed-play" };
+const VORSCHAU = { video: "preview-video", play: "preview-play" };
+
 /** Plays the whole edit from its start; every presented frame's mediaTime. */
-async function playThrough(page: Page, segs: Seg[]): Promise<Run> {
-  const v = page.getByTestId("editor-video");
+async function playThrough(page: Page, segs: Seg[], on = EDITOR): Promise<Run> {
+  const v = page.getByTestId(on.video);
   await v.evaluate((el) => {
     const video = el as HTMLVideoElement;
     const w = window as unknown as { __frames: Frame[] };
@@ -157,7 +173,7 @@ async function playThrough(page: Page, segs: Seg[]): Promise<Run> {
     requestAnimationFrame(tick);
   });
   const outDur = segs.reduce((a, s) => a + (s.end - s.start) / (s.speed ?? 1), 0);
-  await page.locator('[data-testid="ed-play"]:visible').first().click();
+  await page.locator(`[data-testid="${on.play}"]:visible`).first().click();
   // EditPlayer pauses at the end of the timeline
   await expect
     .poll(() => v.evaluate((el) => (el as HTMLVideoElement).paused), { timeout: (outDur + 20) * 1000, intervals: [500] })
@@ -171,8 +187,8 @@ async function playThrough(page: Page, segs: Seg[]): Promise<Run> {
 }
 
 /** The frames' grid offset (a container's start offset, under half a frame). */
-const phaseOf = (frames: Frame[]) => {
-  const ph = frames.map(([m]) => m - Math.round(m * FPS) / FPS).sort((a, b) => a - b);
+const phaseOf = (frames: Frame[], fps: number) => {
+  const ph = frames.map(([m]) => m - Math.round(m * fps) / fps).sort((a, b) => a - b);
   return ph[Math.floor(ph.length / 2)] ?? 0;
 };
 
@@ -193,10 +209,14 @@ function stalled(raf: number[], at: number): boolean {
 /** `leapBy`: how many frames past the steps before it a frame must come to
  *  count as the pipeline's leap (2 at 1x; above 1x, where the time-stretched
  *  clock moves in uneven steps, 1). */
-function check({ frames, raf, seeks = [] }: Run, segs: Seg[], leapBy = 2) {
-  const ph = phaseOf(frames);
+function check({ frames, raf, seeks = [] }: Run, segs: Seg[], leapBy = 2, { fps: FPS, every }: Grid = AT_30) {
+  const ph = phaseOf(frames, FPS);
   const kOf = (m: number) => Math.round((m - ph) * FPS);
-  const range = segs.map((s) => [Math.round(s.start * FPS + 1e-6), Math.round(s.end * FPS - 1e-6)] as const);
+  // The clips' frames of the file: the video's kept ones that it has.
+  const range = segs.map((s) => {
+    const video = [Math.round(s.start * FPS * every + 1e-6), Math.round(s.end * FPS * every - 1e-6)];
+    return [Math.ceil(video[0] / every), Math.ceil(video[1] / every)] as const;
+  });
   const isCut = (m: number) => !range.some(([a, b]) => kOf(m) >= a && kOf(m) < b);
   // A cut frame is the player's unless the main thread stood still when
   // the jump was due, or the media pipeline leapt: the frame came two or
@@ -219,7 +239,9 @@ function check({ frames, raf, seeks = [] }: Run, segs: Seg[], leapBy = 2) {
     if (!isCut(m)) return;
     const k = kOf(m);
     const prev = frames.slice(Math.max(0, i - 6), i).map(([x]) => kOf(x));
-    const steps = prev.slice(1).map((x, j) => x - prev[j]).filter((d) => d >= 1 && d <= 8);
+    // (inside the clips: a jump over a cut is the player's step)
+    const inOne = (x: number, y: number) => range.some(([a, b]) => x >= a && y < b);
+    const steps = prev.slice(1).flatMap((x, j) => (x > prev[j] && inOne(prev[j], x) ? [x - prev[j]] : []));
     const p = prev[prev.length - 1];
     const leap = p !== undefined && !isCut(frames[i - 1][0]) && steps.length >= 3 && k - p >= Math.max(...steps) + leapBy;
     const from = p === undefined ? -1 : range.findIndex(([a, b]) => p >= a && p < b);
@@ -336,8 +358,9 @@ function check({ frames, raf, seeks = [] }: Run, segs: Seg[], leapBy = 2) {
   return { cut, cutInStall, cutShort, joins, lastShown, ends: longer.length, dropped2, stallDrops, skipped, skipped1x, lastShown1x, ends1x: longer1x.length, dropped2at1x, slowSeeks };
 }
 
-async function seedMany(stub: import("./support/fixtures").Stub, segs: Seg[]) {
-  const job = await stub.seed("review_speech", { proxy: "on" });
+async function seedMany(stub: import("./support/fixtures").Stub, segs: Seg[], { fps, every }: Grid = AT_30) {
+  const rates = every > 1 ? { fps: Math.round(fps * every * 1e4) / 1e4, proxy_fps: Math.round(fps * 1e4) / 1e4 } : {};
+  const job = await stub.seed("review_speech", { proxy: "on", ...rates });
   const j0 = (await stub.job(job.id))!;
   const r = await stub.api.post(`/jobs/${job.id}/edit-segments`, {
     data: { segments: segs, base_rev: j0.edit_rev ?? 0, rev: Math.floor(Date.now() * 1000) },
@@ -410,5 +433,82 @@ test.describe("proxy playback: no cut frame at any join (wordcuts10)", TAG, () =
     expect(r.dropped2at1x).toBeLessThanOrEqual(busy ? Math.max(4, Math.ceil(r.skipped1x / 2), 1 + 3 * r.slowSeeks) : 1);
     expect(r.stallDrops).toBeLessThanOrEqual(2);
     expect(r.lastShown1x / r.ends1x).toBeGreaterThan(busy ? 0.5 : 0.75);
+  });
+
+  // Every second frame of the video (previewSync proxyGrid): the cuts on
+  // the video's frames, the proxy's own frame the one that shows.
+  for (const [video, grid] of [
+    ["50", { fps: 25, every: 2 }],
+    ["59.94", { fps: 30000 / 1001, every: 2 }],
+    ["60", { fps: 30, every: 2 }],
+  ] as const) {
+    test(`the proxy of a ${video} fps video (every second frame): cuts on odd frames too, no cut frame at any join`, async ({
+      page,
+      stub,
+    }) => {
+      const media = frameVideo(grid);
+      const segs = manyClips(undefined, grid);
+      const job = await seedMany(stub, segs, grid);
+      await routeProxy(page, media);
+      await open(page, job.id, segs.length);
+      const run = await playThrough(page, segs);
+      const r = check(run, segs, 2, grid);
+      test.info().annotations.push({ type: "joins", description: JSON.stringify({ ...r, cut: r.cut.slice(0, 20), frames: run.frames.length }) });
+      expect(r.joins).toBeGreaterThanOrEqual(50);
+      expect(r.cut, "frames from cut ranges were on screen").toEqual([]);
+      expect(r.cutShort).toBe(0);
+      expect(r.cutInStall).toBeLessThanOrEqual(2);
+      const busy = r.skipped > 3 || r.slowSeeks > 0;
+      // (where the pipeline leapt over a clip's end, at 25 fps at 1 of 100
+      // joins, the kept frames it leapt over are gone too)
+      expect(r.dropped2).toBeLessThanOrEqual(busy ? Math.max(4, Math.ceil(r.skipped / 2), 1 + 8 * r.slowSeeks) : Math.max(1, r.cutInStall));
+      expect(r.stallDrops).toBeLessThanOrEqual(2);
+      expect(r.lastShown / r.ends).toBeGreaterThan(busy ? 0.5 : 0.75);
+    });
+  }
+
+  test("the proxy of a 60 fps video, clips at 1.5x and 2x: still no cut frame", async ({ page, stub }) => {
+    const grid = { fps: 30, every: 2 };
+    const media = frameVideo(grid);
+    const segs = manyClips((i) => [1, 1.5, 2][i % 3], grid);
+    const job = await seedMany(stub, segs, grid);
+    await routeProxy(page, media);
+    await open(page, job.id, segs.length);
+    const run = await playThrough(page, segs);
+    const r = check(run, segs, 1, grid);
+    test.info().annotations.push({ type: "joins", description: JSON.stringify({ ...r, cut: r.cut.slice(0, 20), frames: run.frames.length }) });
+    expect(r.joins).toBeGreaterThanOrEqual(50);
+    expect(r.cut, "frames from cut ranges were on screen").toEqual([]);
+    expect(r.cutInStall + r.cutShort).toBeLessThanOrEqual(2);
+    const busy = r.skipped1x > 3 || r.slowSeeks > 0;
+    expect(r.dropped2at1x).toBeLessThanOrEqual(busy ? Math.max(4, Math.ceil(r.skipped1x / 2), 1 + 3 * r.slowSeeks) : 1);
+    expect(r.stallDrops).toBeLessThanOrEqual(2);
+    expect(r.lastShown1x / r.ends1x).toBeGreaterThan(busy ? 0.5 : 0.75);
+  });
+
+  test("the Vorschau plays the same way: no cut frame at any join of a 60 fps video's proxy", async ({ page, stub }) => {
+    const grid = { fps: 30, every: 2 };
+    const media = frameVideo(grid);
+    const segs = manyClips(undefined, grid);
+    const job = await seedMany(stub, segs, grid);
+    await routeProxy(page, media);
+    await openVorschau(page, job.id, { query: "?captions=v2" });
+    const video = page.getByTestId("preview-video");
+    await expect(video).toHaveAttribute("src", /proxy-video/);
+    // (the edit's first frame on screen)
+    await expect
+      .poll(() => video.evaluate((el) => (el as HTMLVideoElement).readyState >= 2 && !(el as HTMLVideoElement).seeking), { timeout: 30_000 })
+      .toBe(true);
+    const run = await playThrough(page, segs, VORSCHAU);
+    const r = check(run, segs, 2, grid);
+    test.info().annotations.push({ type: "joins", description: JSON.stringify({ ...r, cut: r.cut.slice(0, 20), frames: run.frames.length }) });
+    expect(r.joins).toBeGreaterThanOrEqual(50);
+    expect(r.cut, "frames from cut ranges were on screen").toEqual([]);
+    expect(r.cutShort).toBe(0);
+    expect(r.cutInStall).toBeLessThanOrEqual(2);
+    const busy = r.skipped > 3 || r.slowSeeks > 0;
+    expect(r.dropped2).toBeLessThanOrEqual(busy ? Math.max(4, Math.ceil(r.skipped / 2), 1 + 8 * r.slowSeeks) : 1);
+    expect(r.stallDrops).toBeLessThanOrEqual(2);
+    expect(r.lastShown / r.ends).toBeGreaterThan(busy ? 0.5 : 0.75);
   });
 });

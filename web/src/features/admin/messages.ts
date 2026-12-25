@@ -359,6 +359,9 @@ export const en = {
   "w.backup_stale": "No new backup of the database",
   "w.backup_stale.body":
     "The last one is more than 36 hours old, or there is none yet. Railway names the reason under “Logs”: search for “backup” there.",
+  "w.cleanup_failing": "Old projects aren't being deleted",
+  "w.cleanup_failing.body":
+    "The hourly clean-up of projects whose time is over failed as a whole. It tries again every hour. If this stays, Railway names the reason under “Logs”: search for “retention” there.",
   "w.spend_high": "A lot of costs in 24 hours",
   "w.spend_high.sum": "The last 24 hours cost {amount}, more than your warning limit.",
   "w.spend_high.noSum": "The last 24 hours cost more than your warning limit.",
@@ -985,6 +988,9 @@ export const de: AdminMessages = {
   "w.backup_stale": "Keine neue Sicherung der Datenbank",
   "w.backup_stale.body":
     "Die letzte ist älter als 36 Stunden, oder es gibt noch keine. Den Grund nennt Railway unter „Logs“: Such dort nach „backup“.",
+  "w.cleanup_failing": "Alte Projekte werden nicht gelöscht",
+  "w.cleanup_failing.body":
+    "Das stündliche Aufräumen der Projekte, deren Zeit um ist, ist ganz gescheitert. Es versucht es jede Stunde wieder. Bleibt die Warnung, nennt Railway den Grund unter „Logs“: Such dort nach „retention“.",
   "w.spend_high": "Viele Kosten in 24 Stunden",
   "w.spend_high.sum": "Die letzten 24 Stunden haben {amount} gekostet, mehr als deine Warngrenze.",
   "w.spend_high.noSum": "Die letzten 24 Stunden haben mehr gekostet als deine Warngrenze.",

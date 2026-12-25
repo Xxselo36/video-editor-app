@@ -285,6 +285,7 @@ export function LegacyEditorPage({ jobId, v2 = false }: { jobId: string; v2?: bo
         sceneEvents={job.scene_events}
         duration={job.duration ?? 0}
         fps={job.fps ?? null}
+        proxyFps={job.proxy_fps ?? null}
         filmstrip={job.filmstrip ?? null}
         onExportSource={setExportSource}
         onChange={(next) => {
@@ -340,6 +341,7 @@ export function LegacyEditorPage({ jobId, v2 = false }: { jobId: string; v2?: bo
         cutRanges={job.cut_ranges ?? []}
         duration={job.duration ?? 0}
         fps={job.fps ?? null}
+        proxyFps={job.proxy_fps ?? null}
         onChange={(next) => {
           setPhrases(next);
           schedulePhraseSave(job.id, next);

@@ -163,7 +163,7 @@ for (const size of [PHONE, DESKTOP]) {
     });
 
     test("ready: the preview still being built", async ({ page, stub }) => {
-      const job = await stub.seed("review_speech", { filename: NAME });
+      const job = await stub.seed("review_speech", { filename: NAME, proxy: "off" });
       await holdRequests(page, `${API}/jobs/${job.id}/preview-video**`);
       await open(page, job.id);
       await expect(page.getByTestId("preview-preparing")).toBeVisible({ timeout: 15_000 });
@@ -171,15 +171,15 @@ for (const size of [PHONE, DESKTOP]) {
     });
 
     test("ready: no preview of the stored edit yet (none of the old cut meanwhile); one that can't be built", async ({ page, stub }) => {
-      // The editor played the proxy: no preview built yet; its build takes a minute here.
-      const job = await stub.seed("review_speech", { filename: NAME, proxy: "on", first_preview: false, slow_rebuild: 60 });
+      // A proxy too fast to play (a 60 fps project from before): no preview built yet; its build takes a minute here.
+      const job = await stub.seed("review_speech", { filename: NAME, proxy: "on", fps: 60, first_preview: false, slow_rebuild: 60 });
       await open(page, job.id);
       await expect(page.getByTestId("preview-frame")).toHaveAttribute("data-held", "building");
       await expect(page.getByTestId("preview-preparing")).toBeVisible({ timeout: 15_000 });
       await snap(page, size, "5-vorschau-wird-erstellt");
 
       // Every build of it fails: asked once more, then the note.
-      const failing = await stub.seed("review_speech", { filename: NAME });
+      const failing = await stub.seed("review_speech", { filename: NAME, proxy: "off" });
       await page.route(`${API}/jobs/${failing.id}/preview`, (route) =>
         route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ preview_status: "building" }) }),
       );

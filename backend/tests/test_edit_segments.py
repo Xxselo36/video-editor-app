@@ -258,15 +258,16 @@ def test_saves_behind_a_running_encode_build_only_the_newest(client, tmp_path, s
 
 
 def _proxy_job(tmp_path, monkeypatch):
-    """A job the editor plays from the proxy (CLEO_PROXY_VIDEO=1, a
-    legacy proxy.mp4 next to the normalized file)."""
-    monkeypatch.setenv("CLEO_PROXY_VIDEO", "1")
+    """A job the editor plays from the proxy (a legacy proxy.mp4 next
+    to the normalized file)."""
+    monkeypatch.delenv("CLEO_PROXY_VIDEO", raising=False)
     job = _review_job(tmp_path)
     (tmp_path / "proxy.mp4").write_bytes(b"proxy")
     (tmp_path / "preview.mp4").write_bytes(b"preview-1")
     store.update(job.id, preview_path=str(tmp_path / "preview.mp4"),
-                 preview_segments=[[0.0, 5.0]], preview_version=1)
-    assert store.get(job.id)._has_proxy()
+                 preview_segments=[[0.0, 5.0]], preview_version=1,
+                 mezz_fps=30.0)
+    assert store.get(job.id).plays_proxy()
     return job
 
 

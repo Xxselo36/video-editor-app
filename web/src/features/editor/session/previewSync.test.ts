@@ -6,12 +6,13 @@ import {
   previewMatches,
   previewSpeedAt,
   previewTimeOf,
-  proxyPlays,
+  proxyGrid,
   skipTarget,
   stalePlan,
   swapTime,
   type Segs,
 } from "./previewSync";
+import { playsProxy, proxyPlays } from "./proxyPlays";
 import { playheadCutOf } from "@/features/editor/timeline/mechanics";
 
 const seg = (id: string, start: number, end: number): EditorSeg => ({ id, start, end });
@@ -124,25 +125,64 @@ describe("round 2: the frame after a skip, the speed of a preview segment", () =
   });
 });
 
-describe("firstMode (round 9: the proxy only for a known rate up to 30 fps)", () => {
+describe("firstMode: the proxy when its own rate is known and at most 30 fps", () => {
   it("plays the proxy of a 24, 25, 29.97 or 30 fps job", () => {
-    for (const fps of [23.976, 24, 25, 29.97, 30, 30.03]) expect(firstMode(true, fps), `${fps}`).toBe("proxy");
-    expect(proxyPlays(30)).toBe(true);
+    for (const fps of [23.976, 24, 25, 29.97, 30, 30.03]) expect(firstMode(true, { fps }), `${fps}`).toBe("proxy");
+    expect(proxyPlays({ fps: 30 })).toBe(true);
   });
 
-  it("plays the server's cut preview of a 50, 59.94 or 60 fps job, and of one without its frame rate", () => {
-    for (const fps of [50, 59.94, 60, 48, 30.1, 120]) expect(firstMode(true, fps), `${fps}`).toBe("preview");
-    for (const fps of [null, undefined, 0, -30, NaN]) expect(firstMode(true, fps), `${fps}`).toBe("preview");
-    expect(proxyPlays(60)).toBe(false);
-    expect(proxyPlays(null)).toBe(false);
+  it("plays the proxy of a faster video when it has every n-th frame of it (proxy_fps)", () => {
+    for (const [fps, proxy_fps] of [[48, 24], [50, 25], [59.94, 29.97], [60, 30], [120, 30]]) {
+      expect(firstMode(true, { fps, proxy_fps }), `${fps}`).toBe("proxy");
+      expect(firstMode(undefined, { fps, proxy_fps }), `${fps}`).toBe("probing");
+    }
+    // (one that has them all)
+    expect(firstMode(true, { fps: 60, proxy_fps: 60 })).toBe("preview");
+  });
+
+  it("plays the server's cut preview of a 50, 59.94 or 60 fps job without proxy_fps (analysed before it), and of one without a frame rate", () => {
+    for (const fps of [50, 59.94, 60, 48, 30.1, 120]) {
+      expect(firstMode(true, { fps }), `${fps}`).toBe("preview");
+      expect(firstMode(true, { fps, proxy_fps: null }), `${fps}`).toBe("preview");
+    }
+    for (const fps of [null, undefined, 0, -30, NaN]) expect(firstMode(true, { fps }), `${fps}`).toBe("preview");
+    expect(proxyPlays({ fps: 60 })).toBe(false);
+    expect(proxyPlays({ fps: null })).toBe(false);
   });
 
   it("no proxy: the preview; has_proxy not reported: asked (GET /proxy-video) only where the proxy would play", () => {
-    expect(firstMode(false, 30)).toBe("preview");
-    expect(firstMode(false, null)).toBe("preview");
-    expect(firstMode(undefined, 30)).toBe("probing");
-    expect(firstMode(undefined, 25)).toBe("probing");
-    expect(firstMode(undefined, 60)).toBe("preview");
-    expect(firstMode(undefined, null)).toBe("preview");
+    expect(firstMode(false, { fps: 30 })).toBe("preview");
+    expect(firstMode(false, { fps: 60, proxy_fps: 30 })).toBe("preview");
+    expect(firstMode(false, { fps: null })).toBe("preview");
+    expect(firstMode(undefined, { fps: 30 })).toBe("probing");
+    expect(firstMode(undefined, { fps: 25 })).toBe("probing");
+    expect(firstMode(undefined, { fps: 60 })).toBe("preview");
+    expect(firstMode(undefined, { fps: null })).toBe("preview");
+  });
+
+  it("playsProxy (the Vorschau): only a proxy the job says it has", () => {
+    expect(playsProxy({ has_proxy: true, fps: 60, proxy_fps: 30 })).toBe(true);
+    expect(playsProxy({ has_proxy: true, fps: 60 })).toBe(false);
+    expect(playsProxy({ has_proxy: false, fps: 30 })).toBe(false);
+    expect(playsProxy({ fps: 30 })).toBe(false);
+  });
+});
+
+describe("proxyGrid: the proxy's frames on the video's grid", () => {
+  it("every n-th frame of a fast video, at its exact rate over n", () => {
+    expect(proxyGrid({ fps: 60, proxy_fps: 30 })).toEqual({ fps: 30, every: 2 });
+    expect(proxyGrid({ fps: 50, proxy_fps: 25 })).toEqual({ fps: 25, every: 2 });
+    expect(proxyGrid({ fps: 120, proxy_fps: 30 })).toEqual({ fps: 30, every: 4 });
+    expect(proxyGrid({ fps: 90, proxy_fps: 30 })).toEqual({ fps: 30, every: 3 });
+    // (stored rates are rounded: an hour in, 29.97 is a tenth of a frame off)
+    const ntsc = proxyGrid({ fps: 59.9401, proxy_fps: 29.97 });
+    expect(ntsc.every).toBe(2);
+    expect(ntsc.fps).toBeCloseTo(30000 / 1001, 9);
+  });
+
+  it("up to 30 fps all of them, at the rate the job says", () => {
+    expect(proxyGrid({ fps: 29.97 })).toEqual({ fps: 29.97, every: 1 });
+    expect(proxyGrid({ fps: 25, proxy_fps: 25 })).toEqual({ fps: 25, every: 1 });
+    expect(proxyGrid({ fps: null })).toEqual({ fps: null, every: 1 });
   });
 });

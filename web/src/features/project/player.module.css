@@ -106,6 +106,17 @@
   pointer-events: none;
 }
 
+/* A clip's fade while the proxy plays (EditPlayer sets its opacity): over
+ * the captions, as the export fades them too. */
+.fade {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+}
+
 /* Play / pause: a round button over the picture, above the captions. */
 .play {
   position: absolute;

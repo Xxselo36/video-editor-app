@@ -123,7 +123,7 @@ test.describe("the Vorschau's frame", TAG, () => {
   });
 
   test("a preview that couldn't be made: the note inside the frame", async ({ page, stub }) => {
-    const job = await stub.seed("review_speech");
+    const job = await stub.seed("review_speech", { proxy: "off" });
     await page.route(`${API}/jobs/${job.id}`, async (route) => {
       if (route.request().method() !== "GET") return route.fallback();
       const res = await route.fetch();

@@ -30,7 +30,7 @@ from typing import (
     Any, Callable, ClassVar, Iterable, Iterator, Literal, NamedTuple,
 )
 
-from backend import db, errors, exports, taskq
+from backend import db, errors, exports, media, taskq
 
 # How long a project is kept. CLEO_STORAGE_RULE (storage_rule) picks one
 # of two rules (DEPLOY.md 14):
@@ -357,6 +357,10 @@ class Job:
     # normalize makes it so; review C8). UT4 snaps cuts to that grid.
     mezz_fps: float | None = None
     mezz_cfr: bool = False
+    # Frame rate of the proxy: the mezz's, or the n-th part of it for a
+    # video faster than 30 fps (pipeline.proxy_step). None: no proxy, or
+    # one from before that, at the mezz's own rate.
+    proxy_fps: float | None = None
     # [w, h] of the upload as shown and of the mezz (every render's
     # source), from the analysis (pipeline.analyze_only). The mezz's is
     # the ceiling of an export's quality (exports.export_qualities);
@@ -553,13 +557,21 @@ class Job:
     def _has_proxy(self) -> bool:
         """GET /jobs/{id}/proxy-video has something to play: the proxy
         object, or (legacy jobs) proxy.mp4 next to the normalized file.
-        Always False unless CLEO_PROXY_VIDEO=1 (the route's lever)."""
-        if os.environ.get("CLEO_PROXY_VIDEO", "").strip() != "1":
+        Never while CLEO_PROXY_VIDEO=0 switches direct playback off."""
+        if not media.proxy_playback():
             return False
         if self.proxy_key:
             return True
         return bool(self.normalized_path) and (
             Path(self.normalized_path).with_name(LEGACY_PROXY_NAME).is_file())
+
+    def plays_proxy(self) -> bool:
+        """Do the editor and the project page play the proxy (and need no
+        preview)? They do for one of at most 30 fps, as the web decides
+        (proxyPlays.ts): a 50 or 60 fps proxy from before
+        proxy_fps plays as the server's preview."""
+        fps = self.proxy_fps or self.mezz_fps
+        return bool(fps and fps <= media.PROXY_MAX_FPS and self._has_proxy())
 
     def _no_cuts(self) -> bool:
         """"Nur Untertitel": the analysis cuts nothing (settings.style
@@ -691,10 +703,13 @@ class Job:
                           if self.filmstrip_meta
                           and (self.filmstrip_key or self.edit_ended_at)
                           else None),
-            # UX10: the frame rate of the video the editor plays and the
-            # renders cut (mezz_fps): the editor's trim frame grid. Named
-            # without "mezz" — no storage name in the public JSON.
+            # UX10: the frame rate of the video the renders cut
+            # (mezz_fps): the editor's trim frame grid. Named without
+            # "mezz" — no storage name in the public JSON.
             "fps": self.mezz_fps,
+            # … and of the proxy, which can have fewer frames. Not named:
+            # it has the same rate (analysed before proxy_fps).
+            **({"proxy_fps": self.proxy_fps} if self.proxy_fps else {}),
             # Only once the task queue's worker recorded any (WP4).
             **({"processing_warnings": list(self.processing_warnings)}
                if self.processing_warnings is not None else {}),
@@ -1111,7 +1126,6 @@ def gc_backoff_s(attempts: int) -> float:
 def gc_clean_entries(entries: Iterable[str]) -> list[str]:
     """The entries the media GC may take (media.gc_entry_ok); anything
     else is refused loudly and not queued."""
-    from backend import media
     ok = []
     for e in entries:
         if not e:
@@ -2004,11 +2018,17 @@ class JobStore:
     def storage_candidates(self, before: float) -> list[str]:
         """Ids of the jobs the storage rule's sweep has to look at: not
         running, and uploaded before `before` (or without an upload time),
-        or one whose promise isn't noted yet (Job.promised_until)."""
-        return [j.id for j in self._rows(SUMMARY_DROP)
-                if j.status not in RUNNING_STATUSES
-                and (not j.created_at or j.created_at < before
-                     or j.promised_until is None)]
+        or one whose promise isn't noted yet (Job.promised_until). A row
+        SQLite can't read as JSON is among them, as in spec_running_ids."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id FROM jobs WHERE CASE WHEN json_valid(data) THEN "
+                "json_extract(data, '$.status') NOT IN "
+                f"({','.join('?' * len(RUNNING_STATUSES))}) AND "
+                "(coalesce(json_extract(data, '$.created_at'), 0) < ? "
+                "OR json_extract(data, '$.promised_until') IS NULL) "
+                "ELSE 1 END", (*RUNNING_STATUSES, before)).fetchall()
+        return [r["id"] for r in rows]
 
     def input_paths(self) -> set[str]:
         """input_path of every job that still has one (uploads in use)."""

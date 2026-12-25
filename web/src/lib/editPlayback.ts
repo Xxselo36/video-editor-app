@@ -9,8 +9,10 @@
  *   - reordering: the same seek, backwards or forwards
  *   - speed:     element.playbackRate per clip (pitch preserved)
  *   - volume:    element.volume per clip, fades as linear ramps each
- *                frame (the element can't go above 100 %; iOS Safari
- *                ignores element volume, so there only "mute" works)
+ *                frame (the element can't go above 100 %: with a clip
+ *                turned up beyond it the others play that much quieter;
+ *                iOS Safari ignores element volume, so there only "mute"
+ *                works: soundsRight)
  *   - fades:     also shown as a black overlay while playing
  *
  * Why one <video> and seek-ahead instead of a second hidden <video> for
@@ -84,6 +86,12 @@
  * (volume read-only) gets the timing only. The proxy's keyframe interval
  * bounds the seek cost (≈ 1 s GOP recommended). Clips that continue the
  * same footage (a split, the same frame) need no seek at all.
+ *
+ * The proxy of a video faster than 30 fps has every n-th frame of it
+ * (FileGrid.every): its frame k is the video's frame k·n, at that frame's
+ * time. The cuts stay on the video's frames; a clip shows the file's frames
+ * that are kept ones (clipFrames), so a clip that starts or ends on a frame
+ * the file doesn't have never shows the cut one beside it.
  *
  * Times are source seconds throughout; "timeline" order is the order of
  * the plan (the user's clip order).
@@ -337,13 +345,32 @@ const OVERDUE_CLOCK_MS = 8;
  *  without the load. */
 const OVERDUE_SAME_CLOCK_MS = 7;
 
+/** The frames of the file a player plays: `fps` of them a second, each the
+ *  video's `every`-th one (1: the file has all the video's frames). */
+export type FileGrid = { fps: number | null | undefined; every: number };
+
 /**
  * A clip's frames on the render's grid (backend captions_v2.clip_plan):
  * [first, end) — frame k shows source [k/fps, (k+1)/fps). A tie falls on
  * the safe side: the clip starts later, ends earlier.
+ *
+ * `every` > 1: of a file with every n-th frame of the video, at `fps`. The
+ * clip's frames are the video's; the file's among them count: its frame k
+ * is kept when the video's frame k·n is.
  */
-export function clipFrames(seg: { start: number; end: number }, fps: number): [number, number] {
-  return [Math.round(seg.start * fps + 1e-6), Math.round(seg.end * fps - 1e-6)];
+export function clipFrames(seg: { start: number; end: number }, fps: number, every = 1): [number, number] {
+  const f = fps * every;
+  const a = Math.round(seg.start * f + 1e-6);
+  const b = Math.round(seg.end * f - 1e-6);
+  return every > 1 ? [Math.ceil(a / every), Math.ceil(b / every)] : [a, b];
+}
+
+/** Where a still of the clip's start sits in the file: its start, or a
+ *  little into the file's first kept frame when the video's own first one
+ *  may be missing there (its start shows the frame before it, a cut one). */
+export function clipStill(seg: { start: number; end: number }, { fps, every }: FileGrid): number {
+  if (!(fps && fps > 0) || every <= 1) return seg.start;
+  return (clipFrames(seg, fps, every)[0] + LAND_FRAMES) / fps;
 }
 
 /** Frame rates media comes in, the whole ones first: a measured rate this
@@ -508,25 +535,50 @@ export function probeProxy(url: string, timeoutMs = 5000): Promise<boolean> {
 }
 
 async function probeOnce(url: string, timeoutMs: number): Promise<boolean> {
+  const r = await ask(url, timeoutMs);
+  if (!r) return false;
+  if (r.type === "opaqueredirect") return true;
+  if (r.status !== 200 && r.status !== 206) return false;
+  const type = (r.headers.get("content-type") || "").toLowerCase();
+  return !/json|html|text\//.test(type);
+}
+
+/**
+ * Does the server say anything about this file, be it that there is none
+ * (lib/videoRetry `answers`)? Not when nothing comes, nor while it can't
+ * tell (a restart: 5xx, or the hosting's own page; too many requests).
+ */
+export async function serverAnswers(url: string, timeoutMs = 5000): Promise<boolean> {
+  const r = await ask(url, timeoutMs);
+  return r !== null && (r.type === "opaqueredirect" || (r.status < 500 && r.status !== 429));
+}
+
+/** Two bytes of the file; null: no answer. */
+async function ask(url: string, timeoutMs: number): Promise<Response | null> {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
   try {
-    const r = await fetch(url, {
+    return await fetch(url, {
       headers: { Range: "bytes=0-1" },
       cache: "no-store",
       redirect: "manual",
       signal: ctl.signal,
     });
-    if (r.type === "opaqueredirect") return true;
-    if (r.status !== 200 && r.status !== 206) return false;
-    const type = (r.headers.get("content-type") || "").toLowerCase();
-    return !/json|html|text\//.test(type);
   } catch {
-    return false;
+    return null;
   } finally {
     clearTimeout(timer);
     ctl.abort(); // don't download the rest
   }
+}
+
+/** Can a player here (EditPlayer) give the clips their volumes? Not where a
+ *  page can't set a video's volume (iOS), unless none has one of its own. */
+export function soundsRight(segs: readonly { volume?: number }[]): boolean {
+  if (segs.every(({ volume = 1 }) => volume === 1 || volume === 0)) return true;
+  const v = document.createElement("video");
+  v.volume = 0.5;
+  return v.volume === 0.5;
 }
 
 export type EditPlayerOptions = {
@@ -538,9 +590,11 @@ export type EditPlayerOptions = {
    *  after each jump at a cut, where the element's volume is writable
    *  (not iOS). 0 / unset: no ramp (the v1 editor). */
   seekRampMs?: number;
-  /** The video's frame rate (GET /jobs/{id} fps): the frame grid clip
-   *  edges snap to, as in the render. Unset: measured from the frames. */
+  /** The file's frame rate: with `every` the frame grid clip edges snap
+   *  to, as in the render. Unset: measured from the frames. */
   fps?: number | null;
+  /** The file has every n-th frame of the video (FileGrid). Unset: all. */
+  every?: number;
 };
 
 type FrameMeta = { mediaTime: number; presentedFrames: number; expectedDisplayTime: number; presentationTime?: number };
@@ -574,6 +628,8 @@ export class EditPlayer {
   private masterRate = 1;
   private gain = 1;
   private volumeWritable = true;
+  /** The volume of the loudest clip, at least 1: what plays at 100 %. */
+  private loudest = 1;
   private applied: { volume: number; muted: boolean; rate: number };
   private fadeOpacity = 0;
   private onSegment?: (id: string | null) => void;
@@ -594,8 +650,10 @@ export class EditPlayer {
   private scrubbing = false;
   private scrubWant: number | null = null;
   // ── the frame grid (wordcuts10-flash-frames) ──
-  /** The job's frame rate; else measured from presented frames. */
-  private fpsOpt: number | null;
+  /** The file's frame rate; else measured from presented frames. */
+  private fpsOpt: number | null = null;
+  /** …and which frames of the video it has (FileGrid; 1 while the rate is measured). */
+  private every = 1;
   private fpsSeen: number | null = null;
   private frameGaps: number[] = [];
   /** …and above FAST_RATE (fpsSeen from them only while there are none at or below it). */
@@ -695,7 +753,7 @@ export class EditPlayer {
     this.onSegment = opts.onSegment;
     this.fadeEl = opts.fadeEl ?? null;
     this.rampMs = opts.seekRampMs ?? 0;
-    this.fpsOpt = opts.fps && opts.fps > 0 && isFinite(opts.fps) ? opts.fps : null;
+    this.setGrid(opts.fps, opts.every);
     this.rvfc = typeof this.v.requestVideoFrameCallback === "function";
     this.masterVolume = video.volume;
     this.userMuted = video.muted;
@@ -742,10 +800,25 @@ export class EditPlayer {
     }
   }
 
-  /** The job's frame rate arrived (or changed). */
-  setFps(fps: number | null | undefined): void {
+  /** The file's frame rate and which of the video's frames it has (known, or changed). */
+  setGrid(fps: number | null | undefined, every = 1): void {
     this.fpsOpt = fps && fps > 0 && isFinite(fps) ? fps : null;
+    this.every = this.fpsOpt !== null && every > 1 ? Math.round(every) : 1;
     this.disarm();
+  }
+
+  /** How much of the edit has played (0..1): the clips' footage before the
+   *  playhead, as their cut preview would count it. */
+  progress(): number {
+    let before = 0;
+    let all = 0;
+    this.plan.forEach((s, i) => {
+      const d = s.end - s.start;
+      if (i < this.idx) before += d;
+      else if (i === this.idx) before += clamp(this.v.currentTime - s.start, 0, d);
+      all += d;
+    });
+    return all > 0 ? clamp(before / all, 0, 1) : 0;
   }
 
   /** New edit list. Keeps playing the same clip when it survived the
@@ -753,6 +826,7 @@ export class EditPlayer {
   setPlan(plan: PlaySeg[]): void {
     const old = this.plan;
     this.plan = plan;
+    this.loudest = Math.max(1, ...plan.map((s) => s.volume));
     this.disarm();
     this.jump = null;
     if (!plan.length) {
@@ -888,7 +962,7 @@ export class EditPlayer {
   }
 
   private framesOf(seg: PlaySeg): [number, number] {
-    const [a, b] = clipFrames(seg, this.fps());
+    const [a, b] = clipFrames(seg, this.fps(), this.every);
     if (!this.fpsBoth()) return [a, b];
     const [a1, b1] = clipFrames(seg, this.fpsLeast!);
     return [Math.max(a, 2 * a1), Math.min(b, 2 * b1)];
@@ -1291,8 +1365,8 @@ export class EditPlayer {
    *  and with 30 Hz updates (no picks a refresh apart: the refresh taken
    *  for the pick gap) cut frames too. On 60 Hz it stays: without it the
    *  e2e runs showed more cut frames at 1.25x on a 30 fps proxy (7 of 12
-   *  runs against 3 of 12, round 8's A/B). Up to 31 frames a second (proxy
-   *  mode plays at most 30 fps) it applies as in round 7: gated there, it
+   *  runs against 3 of 12, round 8's A/B). Up to 31 frames a second (a proxy
+   *  has at most 30) it applies as in round 7: gated there, it
    *  was off at jittery desktop picks and the jump came a refresh early —
    *  the last kept frame dropped at 3× round 7's joins in the owner-shaped
    *  runs (round 9 verify). */
@@ -2092,7 +2166,7 @@ export class EditPlayer {
       this.onVolume();
     }
     const fade = fadeLevel(seg, t);
-    const g = seg.volume * fade;
+    const g = (seg.volume * fade) / this.loudest;
     this.gain = g;
     const muted = this.userMuted || g <= 0.001;
     if (v.muted !== muted) v.muted = muted;
