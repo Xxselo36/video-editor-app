@@ -61,6 +61,8 @@ ON_S = 0.45
 # "Naturwissenschaftler" in half a second, and what stays uncovered before it
 # would be cut as an "äh", the first half of the word with it.
 LETTER_S = 0.06
+# Closer than this, one word passes into the next one.
+TOUCH_S = 0.05
 # A word with less than this share before the end of a sound was not said
 # in it (the last words of 580 sentences: 0.62 and more; first words of
 # the next sentence: 0.5 and less).
@@ -245,6 +247,14 @@ def _places(words: list[dict], sound: Sound) -> list[tuple[int, int] | None]:
 def _fit(words: list[dict], sound: Sound,
          places: list[tuple[int, int] | None]) -> None:
     """Every word inside its run, the first and the last one to its edges."""
+    # Where one word passes into the next one, as the model has it.
+    touch = [w["start"] if i and w["start"] - words[i - 1]["end"] < TOUCH_S
+             else None for i, w in enumerate(words)]
+
+    def clear(a: float, b: float) -> bool:
+        return min(sound.over[min(len(sound.over) - 1, int(t / HOP_S / GRID))]
+                   for t in (a, b)) >= QUIET_DB
+
     for i, w in enumerate(words):
         if places[i] is None:
             continue
@@ -281,9 +291,15 @@ def _fit(words: list[dict], sound: Sound,
         w["start"], w["end"] = s, e
     for i in range(1, len(words)):
         p, w = words[i - 1], words[i]
-        if (places[i] and places[i - 1] and places[i - 1][1] == places[i][0]
+        if not (places[i] and places[i - 1]
                 and 0 < w["start"] - p["end"] < ON_S):
+            continue
+        if places[i - 1][1] == places[i][0]:
             p["end"] = w["start"]
+        elif touch[i] is not None and not clear(p["end"], w["start"]):
+            # A pause that only the level shows, where noise or music is
+            # nearly as loud as the voice: a quiet syllable, more likely.
+            p["end"] = w["start"] = min(max(touch[i], p["end"]), w["start"])
 
 
 def _in_order(words: list[dict]) -> None:
