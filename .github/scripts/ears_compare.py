@@ -406,6 +406,10 @@ class Own:
         kind, *more = mode.split("+")
         common = dict(language=language, word_timestamps=True, beam_size=5,
                       no_speech_threshold=0.98, initial_prompt=PROMPT)
+        if "names" in more:         # only the commands' names in front
+            common["initial_prompt"] = WAKE
+        if "bare" in more:          # nothing
+            common["initial_prompt"] = None
         if "wake" in more:          # the commands in front of every window
             common["hotwords"] = PROMPT
         if "hot" in more:

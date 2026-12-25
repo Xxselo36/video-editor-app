@@ -124,6 +124,21 @@ def test_a_short_stop_between_two_words_is_between_them():
     assert times(got) == [(1.0, 1.8), (2.0, 2.42), (2.42, 3.0)]
 
 
+@pytest.mark.parametrize("floor, first, second", [
+    (-60, (1.0, 1.8), (2.0, 2.42)), (-38, (1.0, 1.82), (1.82, 2.42))])
+def test_with_noise_a_word_is_not_torn_in_two(floor, first, second):
+    """The model passes from one word into the next. Where noise or music is
+    nearly as loud as the voice, a gap in the level there is a quiet
+    syllable: left between the words, it would be cut out of them."""
+    x = sound(room(5, (1, 1.8, -20), (2.0, 3, -20), floor=floor))
+    raw = W((" Also,", 0.75, 1.7), (" bitte", 1.7, 2.3), (" sehr.", 2.3, 2.7))
+    assert times(word_times.settle(raw, x))[:2] == [first, second]
+    # A pause that the model hears, too, is one.
+    raw[0]["end"] = 1.55
+    got = word_times.settle(raw, x)
+    assert got[1]["start"] - got[0]["end"] > 0.1
+
+
 def test_a_sound_between_two_stops_is_a_word_of_its_own():
     x = sound(room(5, (1, 1.6, -20), (1.8, 1.95, -20), (2.15, 3.2, -20)))
     got = word_times.settle(
