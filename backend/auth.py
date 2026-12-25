@@ -59,8 +59,10 @@ GET /status says access_config).
 from __future__ import annotations
 
 import asyncio
+import functools
 import hashlib
 import hmac
+import json
 import logging
 import math
 import os
@@ -70,7 +72,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Callable, Iterable
+from typing import Any, Callable, Iterable, Mapping
 
 from fastapi import HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
@@ -277,10 +279,16 @@ def _jwks_client(url: str):
         return _jwks[1]
 
 
-def _pem_key() -> str | None:
+@functools.lru_cache(maxsize=1)
+def _read_pem(pem: str):
+    import jwt
+    return jwt.get_algorithm_by_name("RS256").prepare_key(pem)
+
+
+def _pem_key():
     pem = os.environ.get("CLERK_JWT_KEY", "").strip()
     # Env UIs often keep the PEM on one line with literal "\n".
-    return pem.replace("\\n", "\n") if pem else None
+    return _read_pem(pem.replace("\\n", "\n")) if pem else None
 
 
 def _signing_key(token: str):
@@ -301,12 +309,13 @@ def _checked_header(token: str) -> dict[str, Any]:
     return header
 
 
-def _cached_signing_key(header: dict[str, Any]):
+def _cached_signing_key(header: dict[str, Any], expired: bool = False):
     """The key for a token with this header if it is at hand without any
-    I/O — CLERK_JWT_KEY, or the `kid` in the unexpired cached key set —
-    else None (then verify_token fetches, in _JWKS_POOL). Reads the cache
-    directly: PyJWKClient holds its lock during a fetch, which must not
-    block the event loop."""
+    I/O — CLERK_JWT_KEY, or the `kid` in the unexpired cached key set
+    (`expired`: in the last one, however old) — else None (then
+    verify_token fetches, in _JWKS_POOL). Reads the cache directly:
+    PyJWKClient holds its lock during a fetch, which must not block the
+    event loop."""
     pem = _pem_key()
     if pem:
         return pem
@@ -317,6 +326,9 @@ def _cached_signing_key(header: dict[str, Any]):
         return None
     cache = getattr(entry[1], "jwk_set_cache", None)
     jwk_set = cache.get() if cache is not None else None
+    if jwk_set is None and expired:
+        last = getattr(cache, "jwk_set_with_timestamp", None)
+        jwk_set = last and last.get_jwk_set()
     if jwk_set is None:
         return None
     if isinstance(jwk_set, dict):  # older PyJWT caches the raw payload
@@ -512,12 +524,22 @@ def _window(now: float | None = None) -> int:
     return int((time.time() if now is None else now) // _MEDIA_WINDOW_S)
 
 
+# The secret as last read from the accounts DB (who_asks).
+_media_key: str | None = None
+
+
+def _media_secret() -> str:
+    global _media_key
+    _media_key = accounts.media_secret()
+    return _media_key
+
+
 def _media_sig(user_id: str, window: int, job_id: str | None = None,
                key: str | None = None) -> str:
     msg = f"u={user_id}&w={window}"
     if job_id is not None:
         msg = f"download={job_id}&{msg}"
-    return hmac.new((key or accounts.media_secret()).encode(), msg.encode(),
+    return hmac.new((key or _media_secret()).encode(), msg.encode(),
                     hashlib.sha256).hexdigest()
 
 
@@ -535,15 +557,17 @@ def download_tokens(user_id: str, job_ids: list[str],
     (download_user)."""
     if not job_ids:
         return {}
-    w, key = _window(now), accounts.media_secret()
+    w, key = _window(now), _media_secret()
     return {job_id: f"{user_id}.{w}.{_media_sig(user_id, w, job_id, key)}"
             for job_id in job_ids}
 
 
 def verify_media_token(token: str, now: float | None = None,
-                       job_id: str | None = None) -> str | None:
+                       job_id: str | None = None,
+                       key: str | None = None) -> str | None:
     """User id of a valid media token (issued today or yesterday); with
-    `job_id` also of that project's download token."""
+    `job_id` also of that project's download token. `key`: the media
+    secret, else it is read."""
     try:
         user_id, w_str, sig = token.rsplit(".", 2)
         w = int(w_str)
@@ -551,7 +575,7 @@ def verify_media_token(token: str, now: float | None = None,
         return None
     if not user_id or w not in (_window(now), _window(now) - 1):
         return None
-    given, key = sig.encode("latin-1", "replace"), accounts.media_secret()
+    given, key = sig.encode("latin-1", "replace"), key or _media_secret()
     if not any(hmac.compare_digest(
             given, _media_sig(user_id, w, of, key).encode())
             for of in {None, job_id}):      # None: the account's
@@ -564,10 +588,71 @@ def _media_token_user(request: Request,
     token = request.query_params.get("t")
     if not token:
         return None
-    user_id = verify_media_token(token, job_id=job_id)
+    key = _media_secret()
+    user_id = verify_media_token(token, job_id=job_id, key=key)
     if user_id is None:
         raise _auth_required()
-    return User(id=user_id, by_link=verify_media_token(token) is None)
+    return User(id=user_id, by_link=verify_media_token(token, key=key) is None)
+
+
+# ── who asks, in front of everything ─────────────────────────────────
+
+
+# No session token is longer: it has to fit into a cookie.
+_MAX_TOKEN = 4096
+
+
+@functools.lru_cache(maxsize=2048)
+def _session(token: str) -> tuple[str, float]:
+    """The account of a valid session token, and until when it is one.
+    Raises for every other: only what is valid is remembered. Its signature
+    is checked before anything else, and a forged one costs no more."""
+    import jwt
+    from jwt.utils import base64url_decode
+    signed, _, signature = token.rpartition(".")
+    if len(token) > _MAX_TOKEN:
+        raise ValueError("too long")
+    header = json.loads(base64url_decode(signed.partition(".")[0]))
+    key = _cached_signing_key(header, expired=True)
+    if key is None or not jwt.get_algorithm_by_name("RS256").verify(
+            signed.encode(), key, base64url_decode(signature)):
+        raise ValueError("forged, or its key would have to be fetched")
+    _checked_header(token)
+    claims = _decode(token, key)
+    return claims["sub"], float(claims["exp"]) + _LEEWAY_S
+
+
+def who_asks(scope: Mapping[str, Any]) -> str | None:
+    """The account a request's token names, for limits.RequestCeiling. It
+    asks on the event loop, before anything else is known of the request:
+    so nothing is fetched and no database asked, and None is also a token
+    that can't be told without. Whoever comes with a project's own token,
+    which its owner may have given to anybody, is told apart from him."""
+    if not auth_enabled():
+        return None
+    request = Request(scope)
+    try:
+        user = _test_user(request)
+        if user is not None:
+            return user.id
+        scheme, _, token = request.headers.get("authorization", ""
+                                               ).partition(" ")
+        if scheme.lower() == "bearer":
+            user_id, until = _session(token.strip())
+            if time.time() < until:
+                return user_id
+    except Exception:
+        pass        # not a valid one
+    token = request.query_params.get("t")
+    if not token or _media_key is None:
+        return None
+    user_id = verify_media_token(token, key=_media_key)
+    if user_id is None:
+        job_id = str(scope.get("path") or "").split("/")[2:3]
+        user_id = verify_media_token(token, job_id="".join(job_id),
+                                     key=_media_key)
+        user_id = user_id and f"link:{user_id}"
+    return user_id
 
 
 # ── job ownership ────────────────────────────────────────────────────

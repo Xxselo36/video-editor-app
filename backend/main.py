@@ -2860,7 +2860,8 @@ app.add_middleware(_BodyLimitMiddleware)
 # the busiest there is (saves as fast as the editor saves, a second tab, a
 # video whose every jump asks us for a piece); a full projects page takes
 # 30 to open. So 3000 are twenty to thirty people at work behind one
-# address.
+# address. Once an address is over it, whoever is signed in there may ask as
+# much again for himself: nobody is held up by who else has his address.
 def _requests_per_min() -> float:
     """CLEO_MAX_REQUESTS_PER_MIN (3000; 0 = no ceiling)."""
     return max(0.0, _env_float("CLEO_MAX_REQUESTS_PER_MIN", 3000))
@@ -2869,10 +2870,12 @@ def _requests_per_min() -> float:
 # A minute's worth may come at once.
 _REQUESTS = limits.Buckets(lambda: (_requests_per_min() / 60,
                                     _requests_per_min()))
+_PEOPLE = limits.Buckets(_REQUESTS.rate)
 
 # Inside the CORS and header middlewares: the browser can read its 429.
-app.add_middleware(limits.RequestCeiling, requests=_REQUESTS,
-                   operator=lambda scope: auth.admin_request(Request(scope)))
+app.add_middleware(limits.RequestCeiling, requests=_REQUESTS, people=_PEOPLE,
+                   operator=lambda scope: auth.admin_request(Request(scope)),
+                   person=lambda scope: auth.who_asks(scope))
 
 # nosniff, no-referrer, DENY, HSTS and Cross-Origin-Resource-Policy:
 # cross-origin on every response (also the body limit's 413s). The
@@ -7946,7 +7949,9 @@ def capacity_report(now: float | None = None) -> dict[str, Any]:
         # accounts are remembered.
         "ceilings": {
             "requests": {"refused": _REQUESTS.refused,
-                         "addresses": _REQUESTS.keys()},
+                         "addresses": _REQUESTS.keys(),
+                         # by a ceiling of their own, at a full address
+                         "people": _PEOPLE.keys()},
             "saves": {"refused": _SAVES.refused + _SAVES_ALL.refused,
                       "accounts": _SAVES.keys()},
             "reads": {"refused": _READS.refused + _LINK_READS.refused,

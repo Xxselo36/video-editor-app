@@ -171,7 +171,7 @@ def kind_of_address(address: str | None) -> str:
 # addresses many share, and each of it cheap.
 FREE_PATHS = frozenset({"/health", "/ready", "/status", "/billing/webhook"})
 # A body is read and parsed before anybody asks who sent it, so a request
-# counts once more for every so many bytes it brings, up to 1 MB of them.
+# counts once more for every so many bytes that arrive, up to 1 MB of them.
 BODY_BYTES = 64 * 1024
 _MOST_BODY = 1024 * 1024
 
@@ -180,25 +180,31 @@ class RequestCeiling:
     """Pure ASGI: at most so many requests a minute of one address
     (`requests`: Buckets keyed by visitor()), whatever they ask for and
     before anything is done for them. Over it: 429 too_many_requests with
-    Retry-After, no sign-in looked at, no body read. `operator(scope)`:
-    the request carries the right admin token, and isn't counted.
+    Retry-After, no body read. `operator(scope)`: the request carries the
+    right admin token, and isn't counted.
 
     A net under everything else, not a limit anybody should meet: whole
-    offices and schools share one address."""
+    offices and schools share one address. So once an address is over it,
+    whoever is signed in there goes on by a ceiling of his own (`people`:
+    Buckets keyed by person()). `person(scope)`: whom the request's token
+    names, None without a valid one; asked only then."""
 
     _BODY = json.dumps(errors.http_body(429, "too_many_requests")).encode()
 
     def __init__(self, app: Callable[..., Awaitable[None]],
-                 requests: Buckets,
-                 operator: Callable[[Mapping[str, Any]], bool]) -> None:
+                 requests: Buckets, people: Buckets,
+                 operator: Callable[[Mapping[str, Any]], bool],
+                 person: Callable[[Mapping[str, Any]], str | None]) -> None:
         self.app = app
         self.requests = requests
+        self.people = people
         self.operator = operator
+        self.person = person
 
     async def __call__(self, scope, receive, send) -> None:
         if scope["type"] != "http" or scope.get("path") in FREE_PATHS:
             return await self.app(scope, receive, send)
-        body = 0
+        body = 0        # what is said to come, if anything is
         for name, value in scope.get("headers") or ():
             if name == b"content-length":
                 body = int(value) if value.isdigit() else _MOST_BODY
@@ -206,10 +212,17 @@ class RequestCeiling:
                 body = _MOST_BODY       # nobody knows how much is coming
             elif name == b"x-admin-token" and self.operator(scope):
                 return await self.app(scope, receive, send)
-        who = visitor(scope)
-        wait = 0.0 if who is None else self.requests.take(
-            who, 1 + min(body, _MOST_BODY) // BODY_BYTES)
+        store, who = self.requests, visitor(scope)
+        wait = 0.0 if who is None else store.take(who)
+        if wait and (person := self.person(scope)) is not None:
+            own = self.people.take(person)
+            if not own:
+                self.requests.refused -= 1      # (not refused after all)
+                store, who = self.people, person
+            wait = min(wait, own)
         if not wait:
+            if body and who is not None:
+                receive = self._counted(receive, store, who)
             return await self.app(scope, receive, send)
         headers = {"Content-Type": "application/json",
                    "Content-Length": str(len(self._BODY)),
@@ -221,6 +234,21 @@ class RequestCeiling:
                     "headers": [(k.lower().encode(), v.encode())
                                 for k, v in headers.items()]})
         await send({"type": "http.response.body", "body": self._BODY})
+
+    @staticmethod
+    def _counted(receive, store: Buckets, who: str):
+        """`receive`, and what of the body arrives counted."""
+        came = 0
+
+        async def counted():
+            nonlocal came
+            message = await receive()
+            if message["type"] == "http.request" and came < _MOST_BODY:
+                before = came
+                came = min(_MOST_BODY, came + len(message.get("body") or b""))
+                store.spend(who, came // BODY_BYTES - before // BODY_BYTES)
+            return message
+        return counted
 
 
 class FewRefusals(logging.Filter):

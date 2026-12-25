@@ -429,6 +429,8 @@ def clean_state(monkeypatch):
     shutil.rmtree(M._WORK_ROOT / "media", ignore_errors=True)
     shutil.rmtree(M._TMP_ROOT / "proxy-cache", ignore_errors=True)
     auth._jwks = None
+    auth._media_key = None
+    auth._session.cache_clear()
     accounts._TEST_PLANS.clear()
     billing._price_cache.clear()
     billing._refresh_tried.clear()
@@ -437,8 +439,8 @@ def clean_state(monkeypatch):
                     M._FONT_RATE, M._SPAN_BLIND):
         with limiter._lock:
             limiter._events.clear()
-    for ceiling in (M._REQUESTS, M._SAVES, M._SAVES_ALL, M._READS,
-                    M._LINK_READS):
+    for ceiling in (M._REQUESTS, M._PEOPLE, M._SAVES, M._SAVES_ALL,
+                    M._READS, M._LINK_READS):
         ceiling.clear()
     M._UNWRITTEN._told.clear()
     # What this process read of the spend ledger (the daily spend cap)

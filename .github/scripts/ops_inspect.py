@@ -248,7 +248,8 @@ def ceilings(c) -> list[str]:
     asked, saved, read = (c.get(k) or {} for k in ("requests", "saves", "reads"))
     lines.append(f"  requests: {safe(asked.get('refused'))} refused "
                  f"(CLEO_MAX_REQUESTS_PER_MIN), {safe(asked.get('addresses'))} "
-                 "address(es) remembered")
+                 f"address(es) remembered, {safe(asked.get('people'))} "
+                 "account(s) at a full address went on")
     lines.append(f"  saves: {safe(saved.get('refused'))} refused "
                  f"(CLEO_SAVE_MB_PER_MIN), {safe(saved.get('accounts'))} "
                  "account(s) remembered")
