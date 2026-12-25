@@ -6654,7 +6654,8 @@ def _span_lock(job_id: str) -> threading.Lock:
 def _check_span_requests(user: User | None) -> None:
     """Groq counts requests, whatever they cost, and everybody's together:
     a span may only take one while the analyses keep their share of the
-    day's (503 transcription_unavailable), and an account, with the others
+    day's (503 transcription_unavailable; Retry-After: when it is back, as
+    far as anybody knows now), and an account, with the others
     of its beta approval (access.budget_scope), at most span_tx.PER_DAY in
     24 h (429 usage_limit + scope, resets_at), counted in the spend ledger.
     That number not for the owner."""
@@ -6669,10 +6670,16 @@ def _check_span_requests(user: User | None) -> None:
                              headers=limits.retry_after(until - now),
                              **errors.resets_at_param(until))
     left = _groq_share_left(now)
-    if not (_SPAN_BLIND.allow("all") if left is None
-            else left > span_tx.FOR_ANALYSES):
-        raise ApiRefusal(503, "transcription_unavailable",
-                         headers={"Retry-After": "3600"})
+    if left is None:
+        if _SPAN_BLIND.allow("all"):
+            return
+        wait = 3600.0
+    elif left > span_tx.FOR_ANALYSES:
+        return
+    else:           # they come back evenly over the day
+        wait = (span_tx.FOR_ANALYSES - left) * 86400
+    raise ApiRefusal(503, "transcription_unavailable",
+                     headers=limits.retry_after(wait))
 
 
 def _span_answer(doc: dict, span: dict, rev: float, changed: bool) -> dict:
@@ -6729,6 +6736,10 @@ def transcribe_span(job_id: str, payload: Any = Body(...),
             mine = (isinstance(done, list) and done[2] == span["base_rev"]
                     and done[3] == float(job.doc_rev or 0))
             return _span_answer(job.doc, span, float(job.doc_rev or 0), mine)
+        try:        # (looked at again when the words are stored)
+            edit_doc.check_rev(job.doc_rev, span)
+        except edit_doc.DocError as e:
+            raise _doc_refusal(e)
         # What this call costs, against what the video may still use
         # (job.costs is written by the server only).
         cost = span_tx.billed_s(span, job.duration)
