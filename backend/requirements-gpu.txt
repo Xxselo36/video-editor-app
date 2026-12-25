@@ -1,0 +1,8 @@
+# What a GPU needs besides backend/requirements.txt: NVIDIA's own
+# libraries, for the speech recognition alone (backend/modal_ears.py).
+# requirements-gpu.lock holds the exact versions and hashes
+# (scripts/lock-packages.sh).
+#
+# CTranslate2 (faster-whisper) is built for CUDA 12 and cuDNN 9.
+nvidia-cublas-cu12>=12.9,<13
+nvidia-cudnn-cu12>=9.29,<9.30

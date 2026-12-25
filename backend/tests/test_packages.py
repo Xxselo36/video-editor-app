@@ -21,6 +21,7 @@ SERVER = ("backend/requirements.lock", ["backend/requirements.txt"])
 TESTS = ("backend/requirements-dev.lock",
          ["backend/requirements-dev.txt",
           "scripts/requirements-caption-fonts.txt"])
+GPU = ("backend/requirements-gpu.lock", ["backend/requirements-gpu.txt"])
 HASH = r" \\\n    --hash=sha256:[0-9a-f]{64}"
 ENTRY = re.compile(rf"^([a-z0-9][a-z0-9-]*)==([^\s;]+)((?:{HASH})+)\n"
                    r"((?:    #.*\n)*)", re.M)
@@ -58,16 +59,17 @@ def asked(path: str) -> dict:
             if r.marker is None or r.marker.evaluate(env)}
 
 
-@pytest.mark.parametrize("path", [SERVER[0], TESTS[0]])
-def test_the_lock_holds_exact_versions_with_hashes_and_nothing_else(path):
+@pytest.mark.parametrize("path, least", [(SERVER[0], 40), (TESTS[0], 40),
+                                         (GPU[0], 3)])
+def test_the_lock_holds_exact_versions_with_hashes_and_nothing_else(path, least):
     text = (REPO / path).read_text()
-    assert len(lock(path)) > 40
+    assert len(lock(path)) >= least
     rest = [ln for ln in ENTRY.sub("", text).splitlines()
             if ln and not ln.startswith("#")]
     assert rest == []            # no other index, no link, no open version
 
 
-@pytest.mark.parametrize("path, files", [SERVER, TESTS])
+@pytest.mark.parametrize("path, files", [SERVER, TESTS, GPU])
 def test_the_lock_fits_what_we_ask_for(path, files):
     """Changed in a requirements file and not locked again: this says it
     before the image does (pip stops at a package without a hash)."""
