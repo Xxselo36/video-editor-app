@@ -831,22 +831,31 @@ _QUALITY_ALIASES = {"720p": "720", "1080p": "1080", "2160": "1080",
                     "2160p": "1080", "4k": "1080"}
 
 
-def video_short_side(job: Any) -> int | None:
-    """The short side of the job's mezz in px (video_size), None when
+def _video_sides(job: Any) -> tuple[int, int] | None:
+    """(short, long) side of the job's mezz in px (video_size), None when
     not recorded."""
     size = getattr(job, "video_size", None)
     try:
         w, h = int(size[0]), int(size[1])
     except (TypeError, ValueError, IndexError, KeyError):
         return None
-    return min(w, h) if w > 0 and h > 0 else None
+    return (min(w, h), max(w, h)) if w > 0 and h > 0 else None
+
+
+def video_short_side(job: Any) -> int | None:
+    """The short side of the job's mezz in px, None when not recorded."""
+    sides = _video_sides(job)
+    return sides[0] if sides else None
 
 
 def export_qualities(job: Any) -> list[str]:
     """The qualities an export of the job offers, lowest first: each up
-    to the mezz's own (720p always)."""
-    short = video_short_side(job) or _UNKNOWN_SHORT
-    offered = [q for q, px in QUALITIES.items() if px * _QUALITY_SLACK <= short]
+    to the mezz's own (720p always). A film wider than 16:9 (a lens that
+    squeezes, a cinema format) is of the quality whose frame it fills:
+    1920 x 810 is 1080p."""
+    short, long = _video_sides(job) or (_UNKNOWN_SHORT, 0)
+    own = max(short, long * 9 / 16)
+    offered = [q for q, px in QUALITIES.items() if px * _QUALITY_SLACK <= own]
     return offered or ["720"]
 
 
