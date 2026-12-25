@@ -289,7 +289,8 @@ test.describe("editor v2: text for footage brought back", TAG, () => {
     await pauseChip(page).click();
     const later = page.getByTestId("ed-span-later");
     await expect(later).toHaveText(/^No text until [A-Z][a-z]{2}\s\d{1,2},\s\d{1,2}:\d\d\s[AP]M$/);
-    await expect(later).toContainText(String(at.getDate()));
+    // (the day where the browser is: playwright.config.ts)
+    await expect(later).toContainText(at.toLocaleString("en-US", { day: "numeric", timeZone: "Europe/Berlin" }));
     await later.click();
     await expect(page.getByTestId("ed-word").filter({ hasText: /^again$/ })).toHaveCount(1, SAVED);
     await expect(later).toHaveCount(0);
