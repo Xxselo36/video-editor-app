@@ -85,8 +85,8 @@ python gui.py  # (after pip install -r requirements.txt)
 
 ## GitHub
 - Repo: `Xxselo36/video-editor-app`
-- Release: `v1.0.0` (assets: SmartCut.pkg, SmartCut-Setup.exe, SmartCut-Linux.AppImage)
-- Landing page: getsmartcut.app
+- The desktop app (SmartCut) is no longer offered since Dec 2026: no downloads, no sales page, and its domain getsmartcut.app is given up. Never link to it.
+- Website and web app: cleocuts.com (`web/`)
 
 ## Important rules
 - Do NOT delete or modify files without understanding their purpose

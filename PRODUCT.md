@@ -46,7 +46,7 @@ Voice commands spoken during the recording steer the edit. “Cleo start” open
 - Real product surfaces that can be shown: the caption engine (`web/src/lib/captions`, all 12 styles with their real fonts), the command colours, the editor and done view.
 - No testimonials, user counts, press, ratings, measured speeds or benchmarks exist. Do not invent any.
 - No marketing video or before/after clip exists. `docs/raw.mp4` and `docs/edited.mp4` are old SmartCut material of a real person and are not usable without consent and a re-render.
-- Old SmartCut branding (`docs/banner.png`, `docs/logo.png`, `logo.png`, `docs/index.html`) is not CleoCuts material.
+- Old SmartCut branding (`docs/banner.png`, `docs/logo.png`, `logo.png`) is not CleoCuts material.
 
 ## Product Principles
 

@@ -1,6 +1,5 @@
 ---
-# docs/ is also the source of the getsmartcut.app GitHub Pages site:
-# keep this file out of it.
+# If docs/ is ever published with GitHub Pages: not this file.
 published: false
 ---
 
