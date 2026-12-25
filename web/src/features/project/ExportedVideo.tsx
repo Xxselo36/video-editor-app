@@ -33,7 +33,7 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from "rea
 import { flushSync } from "react-dom";
 import { Icon } from "@/components/ui/Icon";
 import { useT } from "@/i18n";
-import { useMediaUrl } from "@/lib/api";
+import { useFileUrl, useMediaUrl } from "@/lib/api";
 import { fullscreenApi, useFullscreen } from "@/lib/useFullscreen";
 import type { JobStatus } from "@/features/jobs/types";
 import {
@@ -372,7 +372,7 @@ export default function ExportedVideo({
   const videoRef = useRef<HTMLVideoElement>(null);
   const playback = usePlayback(videoRef);
   const v = job.renders_ok ?? 0;
-  const src = useMediaUrl(job.id, "watch", { v });
+  const src = useFileUrl(job.id, "watch", job.download_token, { v });
   const thumbnail = useMediaUrl(job.id, "thumbnail", { v });
   const poster = useMediaUrl(job.id, "poster");
   const hasPoster = !!job.has_poster;

@@ -1,7 +1,10 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { useT } from "@/i18n";
-import { useMediaUrl } from "@/lib/api";
+import { useFileUrl } from "@/lib/api";
+import { AUTH_ENABLED } from "@/lib/auth";
+import { fetchFullJob } from "@/lib/jobStatus";
 import { Dialog } from "@/components/ui/Dialog";
 
 /* ── Inline video preview modal ──
@@ -9,8 +12,8 @@ import { Dialog } from "@/components/ui/Dialog";
  * Click backdrop or press Escape to close (components/ui/Dialog: portal,
  * focus trap, body-scroll lock). Uses /jobs/:id/watch (no attachment
  * header) so <video> can stream with HTTP Range for smooth seeking. The
- * URL is fixed while the modal is open (and waits for the media token
- * when accounts are on).
+ * URL is fixed while the modal is open. With accounts on it carries the
+ * project's own token (lib/api fileUrl), so the project is asked for first.
  */
 export function VideoModal({
   jobId,
@@ -20,7 +23,18 @@ export function VideoModal({
   onClose: () => void;
 }) {
   const t = useT();
-  const src = useMediaUrl(jobId, "watch");
+  // undefined: not known yet; null: there is none.
+  const [own, setOwn] = useState<string | null | undefined>(AUTH_ENABLED ? undefined : null);
+  useEffect(() => {
+    if (!AUTH_ENABLED) return;
+    let live = true;
+    void fetchFullJob(jobId).then((job) => {
+      if (live) setOwn(typeof job?.download_token === "string" ? job.download_token : null);
+    });
+    return () => {
+      live = false;
+    };
+  }, [jobId]);
 
   return (
     <Dialog
@@ -38,20 +52,25 @@ export function VideoModal({
       >
         {t("common.videoModal.close")} ✕
       </button>
-      {src && (
-        <video
-          src={src}
-          controls
-          autoPlay
-          playsInline
-          className="max-h-[92vh] w-full rounded-2xl"
-          style={{
-            background: "#000",
-            boxShadow:
-              "0 0 0 1px rgba(139,92,246,0.35), 0 12px 60px rgba(139,92,246,0.35)",
-          }}
-        />
-      )}
+      {own !== undefined && <Video jobId={jobId} own={own} />}
     </Dialog>
+  );
+}
+
+function Video({ jobId, own }: { jobId: string; own: string | null }) {
+  const src = useFileUrl(jobId, "watch", own);
+  if (!src) return null;
+  return (
+    <video
+      src={src}
+      controls
+      autoPlay
+      playsInline
+      className="max-h-[92vh] w-full rounded-2xl"
+      style={{
+        background: "#000",
+        boxShadow: "0 0 0 1px rgba(139,92,246,0.35), 0 12px 60px rgba(139,92,246,0.35)",
+      }}
+    />
   );
 }

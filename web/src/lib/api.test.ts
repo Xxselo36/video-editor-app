@@ -132,13 +132,13 @@ describe("the token in an address", () => {
   const token = (url: string) => new URL(url).searchParams.get("t");
   beforeEach(() => setMediaAccess(account, true));
 
-  it("a file to take away has its project's own, a player the account's", () => {
+  it("the finished video and a file to take away have their project's own, the editor's media the account's", () => {
     const own = `user_a.${DAY}.project`;
+    expect(token(fileUrl("j1", "watch", own, { v: 2 }))).toBe(own);
     expect(token(downloadHref({ id: "j1", renders_ok: 2, download_token: own }, "primary"))).toBe(own);
     expect(token(downloadHref({ id: "j1", download_token: own }, "hook_1"))).toBe(own);
     expect(token(fileUrl("j1", "captions.srt", own))).toBe(own);
-    expect(token(mediaUrl("j1", "watch", { v: 2 }))).toBe(account);
-    expect(token(mediaUrl("j1", "thumbnail"))).toBe(account);
+    for (const route of ["proxy-video", "preview-video", "thumbnail"] as const) expect(token(mediaUrl("j1", route))).toBe(account);
   });
 
   it("the server takes one on its day and the next: after that, and without one, the account's stands in", () => {

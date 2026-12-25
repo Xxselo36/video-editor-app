@@ -20,11 +20,12 @@ When on:
   * <video>/<img>/<a> can't send headers, so the media routes also take
     `?t=<media token>` (GET /me hands it out): HMAC of the user id and
     the UTC day, valid that day and the next, so a player's src never
-    changes during an editing session. An address of a file to take away
-    (/download, the caption files) is one that people copy and pass on: it
-    carries the project's own token (`download_token`, with the project in
-    GET /jobs/{id}, GET /jobs and GET /jobs/status), which has the project
-    in the HMAC and is good for its files alone.
+    changes during an editing session. The addresses of a finished video
+    (its player's, /watch, and those of what one takes away: /download, the
+    caption files) are ones that people copy and pass on: they carry the
+    project's own token (`download_token`, with the project in GET
+    /jobs/{id}, GET /jobs and GET /jobs/status), which has the project in
+    the HMAC and is good for its files alone.
 
 The dependencies are async: they run on the event loop instead of
 taking one of the 40 threadpool tokens per request, so a starved
@@ -492,8 +493,9 @@ async def media_user(request: Request) -> User | None:
 
 
 async def download_user(job_id: str, request: Request) -> User | None:
-    """media_user for the files one takes away of a project (/download, the
-    caption files): `t` may also be this project's download token."""
+    """media_user for a project's finished video (/watch) and the files one
+    takes away of it (/download, the caption files): `t` may also be this
+    project's download token."""
     return await _media_user(request, job_id)
 
 

@@ -2335,12 +2335,13 @@ neue Datei. Die Web-App hängt außerdem die Export-Generation an (`v=`,
 `renders_ok`, wie bei `/watch`), der Server ignoriert sie.
 `?as=url` antwortet statt der Datei mit `{"url", "name"}` (für
 „Video sichern“, siehe CORS in 10.2).
-Mit Konten trägt eine Download-Adresse das `download_token` ihres Projekts
-(`?t=`; es steht in `GET /jobs/{id}`, `GET /jobs` und `GET /jobs/status`).
-Es öffnet das fertige Video, die Clips und die Untertitel-Dateien dieses
-Projekts, sonst nichts, am Tag der Ausgabe und am Tag danach (UTC). Player
-und Bilder nehmen weiter das `media_token` des Kontos aus `GET /me`.
-Download-Adressen mit ihm gehen, bis es abläuft.
+Mit Konten tragen die Adressen eines fertigen Videos das `download_token`
+ihres Projekts (`?t=`; es steht in `GET /jobs/{id}`, `GET /jobs` und
+`GET /jobs/status`): die im Player (`/watch`) und die der Downloads. Es
+öffnet das fertige Video, die Clips und die Untertitel-Dateien dieses
+Projekts, sonst nichts, am Tag der Ausgabe und am Tag danach (UTC). Der
+Editor und die Bilder nehmen weiter das `media_token` des Kontos aus
+`GET /me`. Adressen von vorher, die es noch tragen, gehen, bis es abläuft.
 Code: `backend/exports.py` (Regeln), `backend/main.py` (`POST
 /jobs/{id}/reopen`, `POST /jobs/{id}/render`, `_run_spec`),
 `web/src/features/editor/export/`, `web/src/features/project/DoneView.tsx`.

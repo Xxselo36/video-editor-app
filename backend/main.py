@@ -10617,9 +10617,9 @@ def _download_name(job: Job, fmt: str) -> str:
 
 @app.get("/jobs/{job_id}/watch")
 def watch_job(job_id: str, format: str = "primary",
-              user: User | None = Depends(media_user)):
+              user: User | None = Depends(download_user)):
     """Same file as /download but without the attachment header, so
-    the Library modal can play it inline via <video src=...>. Supports
+    the page can play it inline via <video src=...>. Supports
     HTTP Range so seeking works without downloading the whole file."""
     job = get_owned_job(job_id, user, TRANSCRIPT)
     if job.output_keys:

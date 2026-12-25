@@ -5,8 +5,9 @@
  * what they were before accounts existed.
  * Auth on: API calls carry `Authorization: Bearer <Clerk JWT>`; URLs the
  * browser loads by itself (<video>, <img>, download links) can't send
- * headers, so they carry the per-user media token from GET /me (?t=),
- * a project's files to take away the project's own token (fileUrl).
+ * headers, so they carry the per-user media token from GET /me (?t=), the
+ * finished video and a project's files to take away the project's own
+ * token (fileUrl).
  */
 import { useState, useSyncExternalStore } from "react";
 import { AUTH_ENABLED, authHeader, cachedAuthToken, getAuthToken } from "@/lib/auth";
@@ -238,15 +239,15 @@ export function whenMediaReady(timeoutMs = 10_000): Promise<boolean> {
 export type MediaRoute =
   | "preview-video"
   | "proxy-video"
-  | "watch"
   | "thumbnail"
   | "poster"
   | "peaks"
   | "filmstrip";
 
-/** What one takes away of a project: the finished video and its clips,
- *  the export's caption files (UX11). Their addresses: fileUrl. */
-export type FileRoute = "download" | "captions.srt" | "captions.vtt";
+/** The finished video as a page plays it (watch), and what one takes away
+ *  of a project: that video and its clips, the export's caption files
+ *  (UX11). Their addresses: fileUrl. */
+export type FileRoute = "watch" | "download" | "captions.srt" | "captions.vtt";
 
 function jobUrl(
   jobId: string,
@@ -271,8 +272,8 @@ export function mediaUrl(
 const dayOf = (token: string) => Number(token.split(".").at(-2));
 
 /**
- * The address of a file to take away. People copy it, or open it in
- * another browser: `own` is the project's download_token (GET /jobs/{id}
+ * The address of a finished video or a file to take away. People copy it, or
+ * open it in another browser: `own` is the project's download_token (GET /jobs/{id}
  * and the rows), which opens this project's files and nothing else. Good
  * on its day and the next, like the media token, which stands in for one
  * that is older (GET /me renews it, also on a page left open for days) or
@@ -297,13 +298,28 @@ export function useMediaUrl(
   route: MediaRoute,
   query: Record<string, string | number> = {},
 ): string | null {
+  return useFrozen(keyOf(jobId, route, query), () => mediaUrl(jobId, route, query));
+}
+
+/** fileUrl for a player, frozen likewise (`own` is another one every day). */
+export function useFileUrl(
+  jobId: string,
+  route: FileRoute,
+  own: string | null | undefined,
+  query: Record<string, string | number> = {},
+): string | null {
+  return useFrozen(keyOf(jobId, route, query), () => fileUrl(jobId, route, own, query));
+}
+
+const keyOf = (jobId: string, route: string, query: Record<string, string | number>) =>
+  `${jobId}/${route}?${JSON.stringify(query)}`;
+
+/** `url()` once media URLs can be built, the same until `key` changes. */
+function useFrozen(key: string, url: () => string): string | null {
   const ready = useMediaReady();
-  const key = `${jobId}/${route}?${JSON.stringify(query)}`;
-  const [frozen, setFrozen] = useState<{ key: string; url: string } | null>(() =>
-    ready ? { key, url: mediaUrl(jobId, route, query) } : null,
-  );
+  const [frozen, setFrozen] = useState<{ key: string; url: string } | null>(() => (ready ? { key, url: url() } : null));
   if (ready && frozen?.key !== key) {
-    const next = { key, url: mediaUrl(jobId, route, query) };
+    const next = { key, url: url() };
     setFrozen(next);
     return next.url;
   }
