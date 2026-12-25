@@ -3214,8 +3214,11 @@ def status_alerts(now: float | None = None) -> list[str]:
     keys = provider_keys.states()
     for provider in provider_keys.PROVIDERS:
         check(f"{provider}_key",
+              # (Groq as the reserve: a refused key is told before it is
+              # needed, a missing one is meant so.)
               lambda p=provider: provider_keys.bad(keys.get(p, ""))
-              and (p != "groq" or _groq_works(now)))
+              and (p != "groq" or keys.get(p) == "rejected"
+                   or _groq_works(now)))
     check("groq_low", lambda: _groq_low(now) and _groq_works(now))
     check("ears_failed", lambda: _ears_failed(now))
     # The access settings can't work as set (e.g. the gate on without a

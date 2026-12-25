@@ -193,6 +193,33 @@ def _words(segments: list[Any]) -> list[dict[str, Any]]:
             for s in segments for w in s.words or []]
 
 
+def _new(found: list[Any], more: list[Any]) -> list[Any]:
+    """What the second look really adds: no segment that repeats itself or
+    where the model hears nobody (over music, noise and breath it writes
+    "äh, äh, äh" then), and none whose words stand beside it already. Their
+    times were off, so their sound seemed to have no words."""
+    from bisect import bisect_left
+    from difflib import SequenceMatcher
+
+    def plain(words: list[Any]) -> list[str]:
+        return ["".join(c for c in w.word.lower() if c.isalnum())
+                for w in words]
+    said = sorted((w for s in found for w in s.words or []),
+                  key=lambda w: w.start)
+    out = []
+    for s in more:
+        # (2.4: Whisper's own limit for text that goes in circles)
+        if not s.words or s.no_speech_prob >= 0.6 or s.compression_ratio > 2.4:
+            continue
+        mine = plain(s.words)
+        at = bisect_left(said, s.words[0].start, key=lambda w: w.start)
+        near = plain(said[max(0, at - len(mine) - 2):at + len(mine) + 2])
+        same = SequenceMatcher(None, near, mine, False).find_longest_match()
+        if same.size * 2 <= len(mine):
+            out.append(s)
+    return out
+
+
 def _in_time(found: list[Any], more: list[Any]) -> list[Any]:
     """Both, by the time of the words: a segment in whose pause others were
     said comes in two parts."""
@@ -237,10 +264,8 @@ def listen(model: Any, flac: bytes, language: str | None,
     found = list(found)
     clips = voices(audio, word_times.unheard(_words(found), audio))
     if clips:
-        # (over music and noise it repeats itself, and says it heard nobody)
-        more = [s for s in model.transcribe(
-            audio, language=info.language, **how, clip_timestamps=clips)[0]
-            if s.no_speech_prob < 0.6]
+        more = _new(found, list(model.transcribe(
+            audio, language=info.language, **how, clip_timestamps=clips)[0]))
         print(f"[ears] {len(clips)} passages heard once more, "
               f"{len(_words(more))} words", flush=True)
         found = _in_time(found, more)

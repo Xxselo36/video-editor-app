@@ -2246,8 +2246,9 @@ neuen Schlüssel oder ein neues Secret braucht sie nicht.
 | `own` | schreiben wir selbst auf. Klappt das nicht, springt Groq ein: wenn unsere App einen Fehler hat, zu spät antwortet oder Modal keine Grafikkarte frei hat (Analyse: 2,5 Minuten Wartezeit, eine Stelle im Editor: 1 Minute). Kann Groq auch nicht, wartet die Analyse wie bei jedem Ausfall (`breaker_open`, bis zu 2 h) |
 
 Mit `own` gelten Groqs Grenzen nicht mehr: kein Stundenbudget, kein
-Anteil vom Tag, und `groq_low` und `groq_key` warnen nur noch, wenn Groq
-gerade einspringt. Der Schlüssel `GROQ_API_KEY` bleibt trotzdem, wo er
+Anteil vom Tag, und `groq_low` warnt nur noch, wenn Groq gerade
+einspringt. Lehnt Groq den Schlüssel ab, warnt `groq_key` weiterhin: Dann
+fehlt die Reserve. Der Schlüssel `GROQ_API_KEY` bleibt trotzdem, wo er
 ist (Railway und Modal-Secret `cleocuts-ai`), sonst gibt es keine
 Reserve.
 

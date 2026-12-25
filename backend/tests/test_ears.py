@@ -50,7 +50,7 @@ class FakeModal:
         self.deployed = True
         self.spawned: list[tuple] = []
         self.waited: list[float] = []
-        self.cancelled = 0
+        self.cancelled = self.stopped = 0
         self.hold: threading.Event | None = None
         self.module = types.SimpleNamespace(
             Function=types.SimpleNamespace(from_name=self._function))
@@ -73,8 +73,9 @@ class FakeModal:
                 raise answer
             return dict(answer)
 
-        def cancel():
+        def cancel(terminate_containers=False):
             self.cancelled += 1
+            self.stopped += terminate_containers
         return types.SimpleNamespace(get=get, cancel=cancel)
 
     @property
@@ -193,7 +194,12 @@ def test_ours_answers(own, groq, audio):
     app, _name, flac, language, prompt = own.spawned[1]
     assert (app, flac[:4], language, prompt) == ("cleocuts-ears", b"fLaC",
                                                  None, "p")
-    assert out == {k: v for k, v in _heard().items() if k != "paid"}
+    # How sure the model is of a word stays with us: Groq doesn't say it, and
+    # with it the editor would mark words and the analysis cut some.
+    [segment] = out["segments"]
+    assert segment["words"] == [{"word": "ours", "start": 0.7, "end": 1.0,
+                                 "probability": 1.0}]
+    assert (out["text"], out["language"]) == ("ours", "de")
     assert groq.calls == [] and own.cancelled == 0
     assert own.waited[0] <= ears.START_WAIT_S
     assert own.waited[1] == pytest.approx(ears.HEAR_WAIT_S + 2 / 8, abs=0.1)
@@ -241,6 +247,7 @@ def test_groq_steps_in(own, groq, audio, what, monkeypatch):
         assert ears.transcribe(audio, "p", "e") is GROQ
     assert groq.calls == [(audio, "p", "e")]
     assert own.cancelled == (what in ("no machine", "late", "breaks"))
+    assert own.stopped == own.cancelled     # (a machine that hangs, too)
     assert _booked(job)["ears_failed"] == 1
     [event] = store.events(0, kinds=("ears_failed",))
     assert event["data"] == {"stage": "analyze"}
@@ -256,6 +263,59 @@ def test_neither_is_the_error_an_analysis_waits_with(own, groq, audio, answer):
     with pytest.raises(whisper_groq.GroqTranscriptionError,
                        match="^transcription_unavailable"):
         ears.transcribe(audio)
+
+
+def test_groqs_long_wait_is_not_ours(own, groq, audio):
+    """Groq's requests of the day are used up, and ours failed just now:
+    this video tries again in a minute, and no other one waits 15 minutes
+    for Groq (a wait over 60 s opens the breaker for everybody)."""
+    groq.answer = whisper_groq.GroqTranscriptionError("transcription_…")
+    groq.answer.retry_after_s = 40_000.0
+    own.hear = RuntimeError("gone")
+    with pytest.raises(whisper_groq.GroqTranscriptionError) as e:
+        ears.transcribe(audio)
+    assert e.value.retry_after_s is None
+    _b, opened = taskq.breaker_failure(taskq.Breaker("groq"), time.time(),
+                                       retry_after_s=e.value.retry_after_s)
+    assert not opened and taskq.provider_wait_s(0, None) == 60
+    # Groq alone: its wait counts, as ever
+    groq.answer.retry_after_s = 40_000.0
+    with ears.listening(ears.Listener("groq")), \
+            pytest.raises(whisper_groq.GroqTranscriptionError):
+        ears.transcribe(audio)
+    assert groq.answer.retry_after_s == 40_000.0
+
+
+@pytest.mark.parametrize("words", [
+    None, [{"word": "a", "start": float("nan"), "end": 1.0}],
+    [{"word": "a", "start": 2.0, "end": 1.0}], [{"word": "a"}]])
+def test_rubbish_is_no_transcript(own, groq, audio, words):
+    own.hear = {**_heard(), "segments": [{"words": words}]}
+    assert ears.transcribe(audio) is GROQ
+
+
+@pytest.mark.parametrize("passage", [False, True])
+def test_modal_that_says_nothing_holds_nobody_up(own, groq, audio, passage,
+                                                 monkeypatch):
+    """Not even spawn() comes back: Groq steps in all the same, and what
+    Modal takes after all is called off."""
+    monkeypatch.setattr(ears, "START_WAIT_S", 0.3)
+    monkeypatch.setattr(ears, "PASSAGE_WAIT_S", 0.3)
+    silent = threading.Event()
+    spawn = own._spawn
+
+    def never(*args):
+        assert silent.wait(20)
+        return spawn(*args)
+    monkeypatch.setattr(own, "_spawn", never)
+    listener = ears.Listener(passage=passage)
+    listener.mezz_in(0.0)
+    t0 = time.monotonic()
+    with ears.listening(listener):
+        assert ears.transcribe(audio) is GROQ
+    assert time.monotonic() - t0 < 5 and own.cancelled == 0
+    silent.set()
+    _until(lambda: own.cancelled)
 
 
 def test_our_own_container_is_stopped_so_is_the_call(own, groq, audio):
@@ -283,18 +343,18 @@ def _until(what, seconds=5.0):
     assert what()
 
 
-def test_woken_when_the_sound_is_near_and_once(own, monkeypatch):
+def test_woken_when_the_sound_is_near_and_once(own):
     now = [100.0]
-    monkeypatch.setattr(ears.time, "monotonic", lambda: now[0])
-    listener = ears.Listener()
-    listener.seconds = 240.0            # its sound: 4 s after the mezz
-    listener.mezz_written(0.0)          # (nothing known yet)
-    now[0] += 40
-    listener.mezz_written(0.80)         # 10 s and 4 more
-    assert listener._timer is None and own.spawned == []
-    now[0] += 2
-    listener.mezz_written(0.84)         # 8 s and 4 more
-    monkeypatch.undo()
+    with pytest.MonkeyPatch.context() as clock:
+        clock.setattr(ears.time, "monotonic", lambda: now[0])
+        listener = ears.Listener()
+        listener.seconds = 240.0        # its sound: 4 s after the mezz
+        listener.mezz_written(0.0)      # (nothing known yet)
+        now[0] += 40
+        listener.mezz_written(0.80)     # 10 s and 4 more
+        assert listener._timer is None and own.spawned == []
+        now[0] += 2
+        listener.mezz_written(0.84)     # 8 s and 4 more
     _until(lambda: own.spawned)
     listener.mezz_written(0.9)
     listener.mezz_in(0.0)
@@ -397,7 +457,8 @@ def test_a_passage_has_an_entry_of_its_own(client, own, groq, passages):
     _groq_left(0)
     job = _review_job()
     assert _texts(_span(client, job.id)) == ["ours"]
-    assert own.names == [("hear_now", True)] and own.waited == [60.0]
+    assert own.names == [("hear_now", True)]
+    assert own.waited == [pytest.approx(60.0, abs=1)]
     assert groq.calls == [] and _booked(job)["ears_s"] == 4.0
 
 
@@ -464,7 +525,11 @@ def test_groqs_warnings_only_while_groq_works(alerts, monkeypatch):
                        at=time.time() - 7 * 3600)
     assert alerts.now() == ["groq_key", "groq_low"]
     monkeypatch.setenv("CLEO_EARS", "own")
-    assert alerts.now() == []               # nobody needs it
+    # Few requests left: nobody needs them. A refused key: there is no
+    # reserve. No key: the owner wants none.
+    assert alerts.now() == ["groq_key"]
+    alerts.keys["groq"] = "missing"
+    assert alerts.now() == []
     store.record_event("ears_failed", None, {"stage": "analyze"},
                        at=time.time() - 5 * 3600)
     assert alerts.now() == ["groq_key", "groq_low", "ears_failed"]
@@ -516,10 +581,10 @@ def service(monkeypatch):
     return mod
 
 
-def _segment(text, words, nobody=0.01):
+def _segment(text, words, nobody=0.01, circles=1.2):
     return types.SimpleNamespace(
         text=text, words=words, avg_logprob=np.float32(-0.1),
-        compression_ratio=1.2, no_speech_prob=nobody)
+        compression_ratio=circles, no_speech_prob=nobody)
 
 
 def _flac(seconds=1.0):
@@ -567,6 +632,31 @@ def test_what_the_model_skipped_is_heard_once_more(service, monkeypatch):
         if k not in ("vad_parameters", "language",
                      "language_detection_segments",
                      "language_detection_threshold")}
+
+
+def _spoken(text, start, **kw):
+    """`text` as one segment, two words a second."""
+    return _segment(" " + text, Words(*(
+        (" " + w, start + i / 2, start + i / 2 + 0.4, 0.9)
+        for i, w in enumerate(text.split()))), **kw)
+
+
+def test_a_second_look_adds_only_what_was_not_there(service):
+    """In a recording with breaths before the sentences, the first look put
+    "beliebtere Option" two seconds off: its sound seemed to have no words,
+    and the second look wrote 100 times "äh" into the sentence, which then
+    was cut to pieces."""
+    found = [_spoken("Cleo keep.", 1), _spoken("Eine immer beliebtere", 5),
+             _spoken("Option für Menschen, die planen", 10)]
+    new = _spoken("Ein Jahr Auszeit", 3)
+    command = _spoken("Cleo cut.", 2)       # (one word of it is near)
+    assert service._new(found, [
+        command, new,
+        _spoken("Äh, " * 20, 7, nobody=0.56, circles=20.3),     # circles
+        _spoken("Äh, äh.", 7, nobody=0.94),                     # nobody
+        _spoken("beliebtere Option für", 8),                    # there
+        _spoken("option", 8.5),
+        _segment("", None)]) == [command, new]
 
 
 def test_the_transcript_has_the_shape_of_groqs(service):

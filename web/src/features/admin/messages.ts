@@ -349,7 +349,7 @@ export const en = {
     "A setting on Railway isn't right ({detail}). At worst nobody can process videos. Check the values that begin with CLEO and CLERK.",
   "w.groq_key": "The key for Groq doesn't work",
   "w.groq_key.body":
-    "Groq turns speech into text. The key is missing or refused, so some analyses fail, and a passage can't be recognized again in the editor. Create a new key at Groq and enter it on Railway and Modal.",
+    "Groq turns speech into text, or steps in when our own speech recognition fails. The key is missing or refused, so some analyses fail then, and a passage can't be recognized again in the editor. Create a new key at Groq and enter it on Railway and Modal.",
   "w.groq_low": "Few requests left at Groq today",
   "w.groq_low.body":
     "Groq turns speech into text. Less than a third of what our account may ask in 24\u00a0h is left. When it is used up, new videos wait, and after 2 hours they stop. Our own speech recognition has no such limit: set CLEO_EARS to own on Railway. If it is on already, look at the warning about it.",
@@ -975,7 +975,7 @@ export const de: AdminMessages = {
     "Eine Einstellung bei Railway stimmt nicht ({detail}). Im schlimmsten Fall kann niemand Videos verarbeiten. Prüfe die Werte, die mit CLEO und CLERK anfangen.",
   "w.groq_key": "Der Schlüssel für Groq geht nicht",
   "w.groq_key.body":
-    "Groq macht aus Sprache Text. Der Schlüssel fehlt oder wird abgelehnt, deshalb scheitern manche Analysen, und im Editor lässt sich eine Stelle nicht neu erkennen. Leg bei Groq einen neuen Schlüssel an und trag ihn bei Railway und Modal ein.",
+    "Groq macht aus Sprache Text oder springt ein, wenn unsere eigene Spracherkennung ausfällt. Der Schlüssel fehlt oder wird abgelehnt, deshalb scheitern dann manche Analysen, und im Editor lässt sich eine Stelle nicht neu erkennen. Leg bei Groq einen neuen Schlüssel an und trag ihn bei Railway und Modal ein.",
   "w.groq_low": "Bei Groq sind heute nur noch wenige Anfragen frei",
   "w.groq_low.body":
     "Groq macht aus Sprache Text. Von dem, was unser Konto in 24\u00a0h darf, ist weniger als ein Drittel übrig. Ist es aufgebraucht, warten neue Videos, und nach 2 Stunden brechen sie ab. Unsere eigene Spracherkennung hat keine solche Grenze: Stell auf Railway CLEO_EARS auf own. Ist sie schon an, sieh nach der Warnung zu ihr.",

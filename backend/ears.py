@@ -103,7 +103,7 @@ class Listener:
         with self._lock:
             if self._call is None and self._error is None:
                 try:
-                    self._call = _function("hear").spawn()
+                    self._call = _spawn("hear", START_WAIT_S)
                 except Exception as e:
                     self._error = e
 
@@ -152,9 +152,16 @@ def transcribe(audio_path: str, initial_prompt: str | None = None,
     costs.record_ears_failed()
     if listener.reserve is not None:
         listener.reserve()
-    result = whisper_groq.transcribe_via_groq_multilang(
-        audio_path, initial_prompt=initial_prompt,
-        initial_prompt_en=initial_prompt_en)
+    try:
+        result = whisper_groq.transcribe_via_groq_multilang(
+            audio_path, initial_prompt=initial_prompt,
+            initial_prompt_en=initial_prompt_en)
+    except whisper_groq.GroqTranscriptionError as e:
+        # How long Groq wants to be left alone (its day's requests are used
+        # up) says nothing about ours, which mostly works again in a minute:
+        # nobody waits a quarter of an hour for that (taskq.breaker_failure).
+        e.retry_after_s = None
+        raise
     if result is None:
         raise whisper_groq.GroqTranscriptionError(
             "transcription_unavailable: our own speech recognition failed "
@@ -175,17 +182,25 @@ def _ours(listener: Listener, audio_path: str, prompt: str | None,
         wait_s = HEAR_WAIT_S + HEAR_WAIT_PER_S * whisper_groq._probe_duration(
             audio_path)
     t0 = time.monotonic()
-    call = _function("hear_now" if listener.passage else "hear").spawn(
-        flac, language, prompt)
     try:
-        result = _book(_result(call, wait_s))
+        call = _spawn("hear_now" if listener.passage else "hear", wait_s,
+                      flac, language, prompt)
+        result = _book(_result(call, t0 + wait_s - time.monotonic()))
     except Exception:       # paid for all the same, as far as anybody knows
         from backend import costs
         costs.record_ears(time.monotonic() - t0)
         raise
+    words = [w for s in result["segments"] for w in s["words"]]
+    if not all(0 <= w["start"] <= w["end"] for w in words):
+        raise ValueError("words without a time")
+    for w in words:
+        # As from Groq, which sends none: how sure the model is would mark
+        # words in the editor (backend/doc.py conf) and cut phrases it is
+        # unsure of (src/mumble_detection.py), right ones too.
+        w["probability"] = 1.0
     if language:
         result["language"] = language
-    print(f"[ears] {len(result['segments'])} segments in "
+    print(f"[ears] {len(words)} words in "
           f"{time.monotonic() - t0:.1f} s, language={result['language']}",
           flush=True)
     return result
@@ -200,13 +215,43 @@ def _function(name: str) -> Any:
     return modal.Function.from_name(APP, name)
 
 
+def _spawn(name: str, wait_s: float, *args: Any) -> Any:
+    """Starts a call; a TimeoutError when Modal hasn't taken it (and the
+    sound) within `wait_s`. Its client puts no end to that itself, and in
+    the editor a thread of the server would hang with it."""
+    box: dict[str, Any] = {}
+    taken, given_up = threading.Event(), threading.Event()
+
+    def ask() -> None:
+        try:
+            box["call"] = _function(name).spawn(*args)
+        except Exception as e:
+            box["error"] = e
+        taken.set()
+        if given_up.is_set() and "call" in box:
+            with contextlib.suppress(Exception):
+                box["call"].cancel()
+    threading.Thread(target=ask, name="ears-spawn", daemon=True).start()
+    try:
+        if not taken.wait(wait_s):
+            raise TimeoutError("Modal did not take the call")
+    except BaseException:       # (also when our own container is stopped)
+        given_up.set()
+        raise
+    if "error" in box:
+        raise box["error"]
+    return box["call"]
+
+
 def _result(call: Any, wait_s: float) -> dict[str, Any]:
     """What `call` returns within `wait_s`; else it is called off."""
     try:
         return call.get(timeout=max(1.0, wait_s))
     except BaseException:       # (also when our own container is stopped)
+        # With its machine: one that hangs in the model hears no cancel, and
+        # would be paid for until its time is up (900 s).
         with contextlib.suppress(Exception):
-            call.cancel()
+            call.cancel(terminate_containers=True)
         raise
 
 
