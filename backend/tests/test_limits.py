@@ -205,6 +205,28 @@ def test_a_refused_request_costs_nothing(ceiling, monkeypatch):
     assert ask(**{"Transfer-Encoding": "chunked"})[1]["connection"] == "close"
 
 
+def test_an_endless_query_is_not_taken_apart(client, ceiling, monkeypatch):
+    """That would hold the event loop for up to 1 ms a kilobyte. The longest
+    of our own pages goes through."""
+    ids = ",".join(f"{i:012x}" for i in range(50))
+    assert client.get(f"/jobs/status?ids={ids}", headers=at("198.51.100.8")
+                      ).status_code == 200
+    from starlette.requests import HTTPConnection
+
+    def taken_apart(self):
+        raise AssertionError("looked at its query")
+    monkeypatch.setattr(HTTPConnection, "query_params",
+                        property(taken_apart))
+    long = "a=&" * 2000
+    # Whatever is asked for, and before the ceiling and behind it.
+    for path in ("/jobs/a", "/jobs/a/watch", "/health", *["/config"] * 9):
+        r = client.get(f"{path}?{long}", headers=at(
+            "198.51.100.7", Origin="http://localhost:3000"))
+        assert (r.status_code, r.json()["code"]) == (414, "bad_request")
+        assert r.headers["access-control-allow-origin"]
+        M._REQUESTS.take("198.51.100.7")
+
+
 def test_a_big_body_counts_more(client, ceiling):
     """It is parsed before anybody asks who sent it."""
     ceiling(20)
@@ -337,7 +359,7 @@ def test_no_token_that_isnt_valid_opens_a_full_address(
             assert _codes(client, {**full, "Authorization":
                                    f"{scheme} {token}".strip()}, 1) == [429]
     for t in ("x", "user_a.1.2", auth.media_token("user_a", now=0),
-              auth.media_token("user_a")[:-1] + "x", "a" * 5000):
+              auth.media_token("user_a")[:-1] + "x", "a" * 4000):
         assert _codes(client, full, 1, f"/config?t={t}") == [429]
     assert len(signing_in) == fetched and M._PEOPLE.keys() == 0
     assert auth._session.cache_info().currsize == 0
@@ -450,7 +472,7 @@ def test_a_flood_of_refusals_leaves_the_log_readable(caplog):
         with caplog.at_level(logging.INFO, "test.access"):
             for i in range(50):
                 log.info('%s - "%s %s HTTP/%s" %d', "10.0.0.1:1", "GET",
-                         "/config", "1.1", 429)
+                         "/config", "1.1", 414 if i % 2 else 429)
             log.info('%s - "%s %s HTTP/%s" %d', "10.0.0.1:1", "GET",
                      "/config", "1.1", 200)
             log.info("no request at all")
