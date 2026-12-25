@@ -145,22 +145,31 @@ def test_one_share_for_all_projects_of_an_account(client, auth_on, bearer,
 
 def test_who_was_given_an_address_uses_up_nothing_of_the_owners(
         client, auth_on, bearer, monkeypatch, now):
-    """The address of a file, passed on: however often it is opened, its
-    owner works on. It has a store of its own, one for all his projects, a
-    quarter as much a minute."""
+    """The address of a video or a file, passed on. However often somebody
+    opens it: its owner works on, and plays the video himself (that has the
+    same token), and so does everybody else who was given it. All of them
+    together may read half as much a minute as an account."""
     monkeypatch.setenv("CLEO_READ_MB_PER_MIN", "12")
     jobs = [_in_review() for _ in range(2)]
     tokens = [client.get(f"/jobs/{j}", headers=bearer("user_a")).json()[
         "download_token"] for j in jobs]
 
-    def opened(i):
-        return client.get(f"/jobs/{jobs[i]}/captions.srt?t={tokens[i]}",
-                          follow_redirects=False).status_code
-    codes = [opened(i % 2) for i in range(20)]
-    assert codes[0] == 200 and sorted(codes) == codes and codes[-1] == 429
+    def opened(address, path="captions.srt"):
+        """20 times, of both projects by turns."""
+        codes = [client.get(f"/jobs/{jobs[i % 2]}/{path}?t={tokens[i % 2]}",
+                            headers={"X-Real-IP": address},
+                            follow_redirects=False).status_code
+                 for i in range(20)]
+        assert sorted(codes) == codes and codes[-1] == 429
+        return 20 - codes.count(429)
+    once = opened("198.51.100.7")
+    assert once > 5
+    assert opened("198.51.100.8", "watch") >= once
     assert client.get(f"/jobs/{jobs[0]}", headers=bearer("user_a")
                       ).status_code == 200
-    assert M._LINK_READS.rate()[0] == M._READS.rate()[0] / 4
+    # From however many places.
+    assert opened("198.51.100.9") < once / 2
+    assert M._LINK_READS.rate()[0] == M._READS.rate()[0] / 2
 
 
 def test_what_is_asked_for_in_vain_counts_too(client, auth_on, bearer,

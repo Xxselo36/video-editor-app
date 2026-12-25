@@ -78,7 +78,7 @@ from typing import Any, Callable, Iterable, Mapping
 from fastapi import HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 
-from backend import accounts, gone_accounts
+from backend import accounts, gone_accounts, limits
 from backend.identity import USER_AGENT, normalize_email
 from backend.jobs import Job, store
 
@@ -106,12 +106,13 @@ class User:
     (backend/identity.py takes it as the verified one); None otherwise —
     the access decisions read the Clerk Backend API's answer instead.
     `by_link`: known by a project's own token alone (download_user), which
-    may be anybody its owner gave the address of a file to."""
+    may be anybody its owner gave the address of a file to: where from
+    (limits.visitor)."""
     id: str
     email: str | None = None
     is_service: bool = False
     email_verified: bool | None = None
-    by_link: bool = False
+    by_link: str | None = None
 
 
 SERVICE_USER = User(id="svc:admin", is_service=True)
@@ -594,7 +595,9 @@ def _media_token_user(request: Request,
     user_id = verify_media_token(token, job_id=job_id, key=key)
     if user_id is None:
         raise _auth_required()
-    return User(id=user_id, by_link=verify_media_token(token, key=key) is None)
+    if verify_media_token(token, key=key) is not None:
+        return User(id=user_id)
+    return User(id=user_id, by_link=limits.visitor(request.scope) or "-")
 
 
 # ── who asks, in front of everything ─────────────────────────────────

@@ -440,7 +440,7 @@ def clean_state(monkeypatch):
         with limiter._lock:
             limiter._events.clear()
     for ceiling in (M._REQUESTS, M._PEOPLE, M._SAVES, M._SAVES_ALL,
-                    M._READS, M._LINK_READS):
+                    M._READS, M._LINK_READS, M._LINK_READS_FROM):
         ceiling.clear()
     M._UNWRITTEN._told.clear()
     # What this process read of the spend ledger (the daily spend cap)

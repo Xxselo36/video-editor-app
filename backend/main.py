@@ -6230,10 +6230,10 @@ async def _turn(user: User | None, job_id: str) -> AsyncIterator[None]:
     """This caller's account's turn. (Whoever waits for it holds no thread.
     By event loop, as its lock is: the server has one, the tests many.)"""
     whose = _whose_reads(user, job_id)
-    if whose is None:
+    if not whose:
         yield
         return
-    async with _TURNS.setdefault((asyncio.get_running_loop(), whose),
+    async with _TURNS.setdefault((asyncio.get_running_loop(), whose[0]),
                                  asyncio.Lock()):
         yield
 
@@ -6554,14 +6554,20 @@ def _read_mb_per_min() -> float:
     return max(0.0, _env_float("CLEO_READ_MB_PER_MIN", 1200))
 
 
-# A quarter of a minute's worth may come at once.
-_READS = limits.Buckets(lambda: (_read_mb_per_min() * 1e6 / 60,
-                                 _read_mb_per_min() * 1e6 / 4))
+def _read_rate(a_minute: float, at_once: float
+               ) -> Callable[[], tuple[float, float]]:
+    """These parts of a minute's worth."""
+    return lambda: (_read_mb_per_min() * 1e6 * a_minute / 60,
+                    _read_mb_per_min() * 1e6 * at_once)
+
+
+_READS = limits.Buckets(_read_rate(1, 1 / 4))
 # People pass the address of a finished video on (auth.download_tokens), and
-# whoever opens it must not keep its owner waiting: what is opened this way
-# has a store of its own, a quarter as much a minute.
-_LINK_READS = limits.Buckets(lambda: (_read_mb_per_min() * 1e6 / 240,
-                                      _read_mb_per_min() * 1e6 / 4))
+# whoever opens it must keep neither its owner waiting nor anybody else who
+# has it. So what is opened this way has stores of its own: one for each
+# address it is opened from, and one for all of an owner's.
+_LINK_READS_FROM = limits.Buckets(_read_rate(1 / 4, 1 / 4))
+_LINK_READS = limits.Buckets(_read_rate(1 / 2, 1 / 2))
 # What a request counts besides, whatever it finds.
 _READ_LEAST = 250_000
 # Going through a project's words in Python (a caption file; cuts that must
@@ -6570,35 +6576,32 @@ _READ_PER_WORD = 1000
 
 
 def _whose_reads(user: User | None, job_id: str
-                 ) -> tuple[limits.Buckets, str] | None:
-    """The store that what this caller reads counts in, and its key there.
-    None: the operator's own tools, not counted."""
+                 ) -> list[tuple[limits.Buckets, str]]:
+    """The stores that what this caller reads counts in, and his key in
+    each. None for the operator's own tools."""
     if user is not None and user.is_service:
-        return None
+        return []
     if user is not None and user.by_link:
-        return _LINK_READS, user.id
-    return _READS, _uid(user) or f"job:{job_id}"
+        return [(_LINK_READS_FROM, f"{user.id} {user.by_link}"),
+                (_LINK_READS, user.id)]
+    return [(_READS, _uid(user) or f"job:{job_id}")]
 
 
 def _may_read(user: User | None, job_id: str) -> None:
     """Asked before anything is read: 429 too_many_requests while this
     caller's account has read its share."""
-    whose = _whose_reads(user, job_id)
-    if whose is None:
-        return
-    reads, who = whose
-    wait = reads.wait_s(who)
-    if wait:
-        raise _too_many(wait)
-    reads.spend(who, _READ_LEAST)
+    for reads, who in _whose_reads(user, job_id):
+        wait = reads.wait_s(who)
+        if wait:
+            raise _too_many(wait)
+    _count_read(user, job_id, _READ_LEAST)
 
 
 def _count_read(user: User | None, job_id: str, size: int) -> None:
     """So much was read for this caller, or something else that takes as
     long as reading it."""
-    whose = _whose_reads(user, job_id)
-    if whose is not None:
-        whose[0].spend(whose[1], size)
+    for reads, who in _whose_reads(user, job_id):
+        reads.spend(who, size)
 
 
 def get_owned_job(job_id: str, user: User | None,
@@ -7983,7 +7986,8 @@ def capacity_report(now: float | None = None) -> dict[str, Any]:
                          "people": _PEOPLE.keys()},
             "saves": {"refused": _SAVES.refused + _SAVES_ALL.refused,
                       "accounts": _SAVES.keys()},
-            "reads": {"refused": _READS.refused + _LINK_READS.refused,
+            "reads": {"refused": _READS.refused + _LINK_READS.refused
+                      + _LINK_READS_FROM.refused,
                       "accounts": _READS.keys()}},
         "limits": limits_in_effect(),
         "limit_scope": dict(_LIMIT_SCOPE),
