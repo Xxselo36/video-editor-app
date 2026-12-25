@@ -1680,8 +1680,11 @@ Videos mit mehr als 30 Bildern pro Sekunde hat nur jedes zweite Bild (bei
 weiter jedes Bild.
 Die Server-Vorschau gibt es noch, wenn jemand sie braucht: für Projekte
 mit 50 oder 60 Bildern pro Sekunde, die vor dieser Änderung analysiert
-wurden, wenn der Proxy fehlt oder auf einem Gerät nicht spielt, und für
-Tabs, in denen noch die alte Website offen ist.
+wurden, wenn der Proxy fehlt oder auf einem Gerät nicht spielt, für
+Tabs, in denen noch die alte Website offen ist, und auf der Projektseite
+am iPhone, wenn ein Clip lauter oder leiser gestellt ist (ein iPhone lässt
+eine Website die Lautstärke nicht ändern, nur stumm schalten; im Editor
+hört man die Änderung dort deshalb nicht).
 Test auf iPhone (Safari) und Android (Chrome): ein Video mit 30 und eines
 mit 60 Bildern pro Sekunde hochladen, im Editor schneiden, springen und
 abspielen, dann dasselbe auf der Projektseite. Geht es auf einem Gerät
