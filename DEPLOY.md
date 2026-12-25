@@ -972,10 +972,10 @@ aus 7.5 gelten).
    Sandbox: Managed Payments an, AGB-Link und Support-E-Mail eintragen,
    Schlüssel kopieren. Produkte, Preise, Webhook und Portal legt das
    Backend an.
-3. **Railway, Grundeinstellungen:** `CLEO_UPLOAD_MODE=multipart`,
-   `CLEO_STORAGE_RULE=on` (Abschnitt 14). Mit `report` startet der Verkauf
-   nicht: Die Bestellseite verspricht 30 und 90 Tage, und danach würde
-   nichts gelöscht. Die Längen (60 und 30 Minuten) gelten von selbst,
+3. **Railway, Grundeinstellungen:** `CLEO_UPLOAD_MODE=multipart`. Die
+   Speicherregel (Abschnitt 14) ist an. Mit `CLEO_STORAGE_RULE=report`
+   startet der Verkauf nicht: Die Bestellseite verspricht 30 und 90 Tage,
+   und danach würde nichts gelöscht. Die Längen (60 und 30 Minuten) gelten von selbst,
    solange `CLEO_MAX_MINUTES` und `CLEO_MAX_MINUTES_LIGHT` nichts
    Kleineres sagen.
    `CLEO_OWNER_EMAILS` steht seit der Beta; ohne sie oder
@@ -2546,7 +2546,7 @@ Für alle Pläne gleich:
 
 | Variable (Railway) | Default | Wirkung |
 |---|---|---|
-| `CLEO_STORAGE_RULE` | `report` (`STORAGE_RULE_DEFAULT` in `backend/jobs.py`) | `off`: die alte Regel, 14/30/90 Tage nach der letzten Änderung. `report`: die neuen Daten gelten und stehen in den Antworten, **gelöscht wird nichts**, auch nicht nach der alten Regel; jeder Lauf schreibt ins Log, was er löschen würde. `on`: löscht. Jeder andere Wert zählt als `report` |
+| `CLEO_STORAGE_RULE` | `on` (`STORAGE_RULE_DEFAULT` in `backend/jobs.py`) | `off`: die alte Regel, 14/30/90 Tage nach der letzten Änderung. `report`: die neuen Daten gelten und stehen in den Antworten, **gelöscht wird nichts**, auch nicht nach der alten Regel; jeder Lauf schreibt ins Log, was er löschen würde. `on`: löscht. Jeder andere Wert zählt als `report` |
 | `CLEO_EDIT_DAYS` | `30` | Tage zum Bearbeiten, ab dem Upload. Unsinn, 0 und weniger zählen als 30. Vorsicht: ein kleinerer Wert gilt sofort auch für vorhandene Projekte |
 | `CLEO_KEEP_DAYS` | `90` | Tage für das fertige Video, ab dem letzten erfolgreichen Export. Unsinn, 0 und weniger zählen als 90. Vorsicht wie oben |
 | `CLEO_RETENTION_DAYS` | leer | Notbremse für beide Regeln: `0` = kein Projekt wird je gelöscht (`GET /config` meldet dann `"storage": null`) |
@@ -2572,21 +2572,23 @@ startet das Backend neu (10.1).
    (`GET /config`, `storage`). AGB (§ 7) und Datenschutzerklärung (§ 4)
    nennen fest 30 und 90 Tage (`STORAGE_DAYS` in `web/src/lib/legal.ts`;
    wer `CLEO_EDIT_DAYS` oder `CLEO_KEEP_DAYS` ändert, ändert sie mit).
-3. **Vorgabe `report`** (jetzt, seit dem 23. Dezember 2026). Direkt nach dem
+3. **Vorgabe `report`** (erledigt, ab dem 23. Dezember 2026). Direkt nach dem
    Start und dann stündlich steht im Log eine Zeile:
    `[retention] storage rule report: would delete never_exported 3 project(s) 5123456789 bytes, editing_over 5 project(s) 9123456789 bytes, video_over 0 project(s) 0 bytes`
    — nie exportierte Projekte, die ganz gehen; exportierte, deren Aufnahme
    geht; Projekte, deren fertiges Video geht. Dieselben Zahlen druckt der
    Workflow „Ops inspect“ (Actions) unter „storage rule“, ohne Blick ins
    Log.
-4. **Zwei, drei Tage beobachten**, nicht länger: solange löscht keine
+4. **Zwei, drei Tage beobachten** (erledigt, am 25. Dezember 2026 war noch
+   nichts fällig), nicht länger: solange löscht keine
    Regel, der Speicher wächst. Die Zahlen sollen zu dem passen, was du
    erwartest (Projekte, deren Datum mehr als 36 Stunden vorbei ist), und
    die Fehlerzeile aus 14.2 soll nicht kommen. Zwei Projekte in der App
    ansehen: ein frisches, ein älteres mit späterem Datum. Prüfen, dass das
    nächtliche Backup da ist (Log `[backup] Postgres backup uploaded to
    R2: …`, 8.4).
-5. **Vorgabe `on`** (ein Wort in `backend/jobs.py`; ohne Deploy geht auch
+5. **Vorgabe `on`** (jetzt, seit dem 25. Dezember 2026; ein Wort in
+   `backend/jobs.py`, ohne Deploy geht auch
    `CLEO_STORAGE_RULE=on` auf Railway). Der erste Lauf direkt nach dem
    Start löscht das, was die letzte `report`-Zeile nannte. Log:
    `[retention] storage rule on: deleted …` (gleiche Form; nur wenn etwas
