@@ -1,9 +1,11 @@
 #!/bin/sh
-# Writes backend/requirements.lock and backend/requirements-dev.lock: the
-# exact version and the hashes of every Python package that the server, the
-# Modal images, the tests and the workflows install. What we need is said in
-# backend/requirements.txt, and for the tests and the font tools in
-# backend/requirements-dev.txt and scripts/requirements-caption-fonts.txt.
+# Writes backend/requirements.lock, backend/requirements-gpu.lock and
+# backend/requirements-dev.lock: the exact version and the hashes of every
+# Python package that the server, the Modal images, the tests and the
+# workflows install. What we need is said in backend/requirements.txt, for
+# the GPU in backend/requirements-gpu.txt, and for the tests and the font
+# tools in backend/requirements-dev.txt and
+# scripts/requirements-caption-fonts.txt.
 #
 #   scripts/lock-packages.sh                 after a change in those files;
 #                                            what is locked keeps its version
@@ -43,10 +45,13 @@ lock() {
 }
 
 lock "$@" backend/requirements.txt -o backend/requirements.lock
+# A GPU's own libraries (backend/modal_ears.py), 2 GB: nobody else has them.
+lock "$@" backend/requirements-gpu.txt -o backend/requirements-gpu.lock
 # The tests' packages and the font tools'; what the server has too in the
 # server's version.
 lock "$@" backend/requirements-dev.txt scripts/requirements-caption-fonts.txt \
   -c backend/requirements.lock -o backend/requirements-dev.lock
 
-git diff -U0 -- backend/requirements.lock backend/requirements-dev.lock |
+git diff -U0 -- backend/requirements.lock backend/requirements-gpu.lock \
+    backend/requirements-dev.lock |
   sed -n 's/^\([-+][a-z0-9].*==[^ ]*\).*/\1/p'

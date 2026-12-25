@@ -319,6 +319,7 @@ def test_the_options_of_an_upload(src, protocols):
 OUR_OWN = {
     "backend/audio_analysis.py": {"analyze_audio"},
     "backend/captions_v2.py": {"probe", "render_primary"},
+    "backend/ears.py": {"_flac"},
     "backend/pipeline.py": {
         "_apply_segment_effects", "_audio_decode_cmd", "_concat_frame_exact",
         "_concat_preview", "_export_format", "_extract_hook_clip",

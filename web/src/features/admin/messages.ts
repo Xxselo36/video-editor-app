@@ -352,7 +352,10 @@ export const en = {
     "Groq turns speech into text. The key is missing or refused, so some analyses fail, and a passage can't be recognized again in the editor. Create a new key at Groq and enter it on Railway and Modal.",
   "w.groq_low": "Few requests left at Groq today",
   "w.groq_low.body":
-    "Groq turns speech into text. Less than a third of what our account may ask in 24\u00a0h is left. When it is used up, new videos wait, and after 2 hours they stop. On the free level, switch to “Developer” at Groq under “Settings”, “Billing”: no base fee, and it works at once.",
+    "Groq turns speech into text. Less than a third of what our account may ask in 24\u00a0h is left. When it is used up, new videos wait, and after 2 hours they stop. Our own speech recognition has no such limit: set CLEO_EARS to own on Railway. If it is on already, look at the warning about it.",
+  "w.ears_failed": "Our own speech recognition is failing",
+  "w.ears_failed.body":
+    "Within the last 6 hours it didn't answer at Modal, and Groq did the work. Nobody noticed, but Groq allows only a few requests a day. If this stays, look at the app cleocuts-ears at Modal. Until it runs again you can set CLEO_EARS to groq on Railway.",
   "w.backup_stale": "No new backup of the database",
   "w.backup_stale.body":
     "The last one is more than 36 hours old, or there is none yet. Railway names the reason under “Logs”: search for “backup” there.",
@@ -502,7 +505,7 @@ export const en = {
   "fault.ours": "Our fault",
   "fault.file": "Because of the file",
   "fault.account": "Because of the account",
-  "f.transcription": "Speech recognition was down (Groq)",
+  "f.transcription": "Speech recognition was down",
   "f.claude": "Claude's spending limit was reached",
   "f.provider": "A provider kept us waiting too long",
   "f.modal": "Processing was down (Modal)",
@@ -975,7 +978,10 @@ export const de: AdminMessages = {
     "Groq macht aus Sprache Text. Der Schlüssel fehlt oder wird abgelehnt, deshalb scheitern manche Analysen, und im Editor lässt sich eine Stelle nicht neu erkennen. Leg bei Groq einen neuen Schlüssel an und trag ihn bei Railway und Modal ein.",
   "w.groq_low": "Bei Groq sind heute nur noch wenige Anfragen frei",
   "w.groq_low.body":
-    "Groq macht aus Sprache Text. Von dem, was unser Konto in 24\u00a0h darf, ist weniger als ein Drittel übrig. Ist es aufgebraucht, warten neue Videos, und nach 2 Stunden brechen sie ab. Im Gratis-Tarif: Stell bei Groq unter „Settings“, „Billing“ auf „Developer“ um. Das kostet keine Grundgebühr und wirkt sofort.",
+    "Groq macht aus Sprache Text. Von dem, was unser Konto in 24\u00a0h darf, ist weniger als ein Drittel übrig. Ist es aufgebraucht, warten neue Videos, und nach 2 Stunden brechen sie ab. Unsere eigene Spracherkennung hat keine solche Grenze: Stell auf Railway CLEO_EARS auf own. Ist sie schon an, sieh nach der Warnung zu ihr.",
+  "w.ears_failed": "Unsere eigene Spracherkennung ist ausgefallen",
+  "w.ears_failed.body":
+    "In den letzten 6 Stunden hat sie bei Modal nicht geantwortet, und Groq ist eingesprungen. Niemand hat etwas gemerkt, aber Groq erlaubt nur wenige Anfragen am Tag. Bleibt das so: Sieh bei Modal nach der App cleocuts-ears. Bis sie wieder läuft, kannst du auf Railway CLEO_EARS auf groq stellen.",
   "w.backup_stale": "Keine neue Sicherung der Datenbank",
   "w.backup_stale.body":
     "Die letzte ist älter als 36 Stunden, oder es gibt noch keine. Den Grund nennt Railway unter „Logs“: Such dort nach „backup“.",
@@ -1125,7 +1131,7 @@ export const de: AdminMessages = {
   "fault.ours": "Lag an uns",
   "fault.file": "Lag an der Datei",
   "fault.account": "Lag am Konto",
-  "f.transcription": "Spracherkennung fiel aus (Groq)",
+  "f.transcription": "Spracherkennung fiel aus",
   "f.claude": "Ausgabenlimit bei Claude erreicht",
   "f.provider": "Ein Anbieter ließ zu lange warten",
   "f.modal": "Verarbeitung fiel aus (Modal)",
