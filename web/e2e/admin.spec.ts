@@ -211,7 +211,7 @@ test.describe("what stands there", () => {
     const failures = page.getByTestId("admin-failure");
     await expect(failures).toHaveCount(3);
     // What lies with us first.
-    await expect(failures.nth(0)).toContainText("Spracherkennung fiel aus (Groq)");
+    await expect(failures.nth(0)).toContainText("Spracherkennung fiel aus");
     await expect(failures.nth(0)).toContainText("Lag an uns");
     await expect(failures.nth(0)).toContainText("2-mal");
     await expect(failures.nth(1)).toContainText("Verarbeitung unterbrochen");

@@ -21,6 +21,7 @@ SERVER = ("backend/requirements.lock", ["backend/requirements.txt"])
 TESTS = ("backend/requirements-dev.lock",
          ["backend/requirements-dev.txt",
           "scripts/requirements-caption-fonts.txt"])
+GPU = ("backend/requirements-gpu.lock", ["backend/requirements-gpu.txt"])
 HASH = r" \\\n    --hash=sha256:[0-9a-f]{64}"
 ENTRY = re.compile(rf"^([a-z0-9][a-z0-9-]*)==([^\s;]+)((?:{HASH})+)\n"
                    r"((?:    #.*\n)*)", re.M)
@@ -58,16 +59,17 @@ def asked(path: str) -> dict:
             if r.marker is None or r.marker.evaluate(env)}
 
 
-@pytest.mark.parametrize("path", [SERVER[0], TESTS[0]])
-def test_the_lock_holds_exact_versions_with_hashes_and_nothing_else(path):
+@pytest.mark.parametrize("path, least", [(SERVER[0], 40), (TESTS[0], 40),
+                                         (GPU[0], 3)])
+def test_the_lock_holds_exact_versions_with_hashes_and_nothing_else(path, least):
     text = (REPO / path).read_text()
-    assert len(lock(path)) > 40
+    assert len(lock(path)) >= least
     rest = [ln for ln in ENTRY.sub("", text).splitlines()
             if ln and not ln.startswith("#")]
     assert rest == []            # no other index, no link, no open version
 
 
-@pytest.mark.parametrize("path, files", [SERVER, TESTS])
+@pytest.mark.parametrize("path, files", [SERVER, TESTS, GPU])
 def test_the_lock_fits_what_we_ask_for(path, files):
     """Changed in a requirements file and not locked again: this says it
     before the image does (pip stops at a package without a hash)."""
@@ -146,6 +148,36 @@ def test_the_modal_images_install_from_the_servers_lock(modal_calls):
         assert f"-c {there}" in options
         assert (f"--build-constraint {there}" in options
                 or "--only-binary :all:" in options)
+
+
+def test_the_ears_image_installs_from_the_locks_and_checks_its_model(monkeypatch):
+    fake = mock.MagicMock()
+    monkeypatch.setitem(sys.modules, "modal", fake)
+    spec = importlib.util.spec_from_file_location(
+        "modal_ears_t", BACKEND / "modal_ears.py")
+    ears = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ears)
+    calls = [(c[0].rsplit(".", 1)[-1], c.args, c.kwargs)
+             for c in fake.mock_calls]
+    assert ("debian_slim", (), {"python_version": "3.13"}) in calls
+    for path in (SERVER[0], GPU[0]):
+        assert any(c[0] == "add_local_file" and c[1][0] == path for c in calls)
+    pip, *installs = [c for c in calls if c[0] == "pip_install"]
+    assert re.fullmatch(r"pip==\d[\d.]+", pip[1][0])
+    held = [lock(SERVER[0]), lock(GPU[0])]
+    for (_, names, options), there, have in zip(
+            installs, (ears.LOCK, ears.GPU_LOCK), held, strict=True):
+        assert set(names) <= set(have)
+        assert options == {"extra_options": "--require-hashes "
+                           f"--only-binary :all: -c {there}"}
+    # Every file of the model at one commit, by its checksum.
+    [run] = [c[1] for c in calls if c[0] == "run_commands"]
+    fetched = [c for c in run if "curl" in c]
+    assert len(fetched) == len(ears.SHA256) == 5
+    for name, digest in ears.SHA256.items():
+        [c] = [c for c in fetched if f"/{ears.REVISION}/{name} " in c]
+        assert re.fullmatch("[0-9a-f]{64}", digest)
+        assert c.endswith(f"&& echo '{digest}  /model/{name}' | sha256sum -c -")
 
 
 def test_one_python_for_all_that_installs_from_the_lock():

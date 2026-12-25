@@ -41,6 +41,9 @@ executor (the server's CLEO_EXECUTOR_INGEST with CLEO_TASK_QUEUE=1) —
 so a run meant for the Modal analysis can't silently measure the local
 one. The executor is printed either way (with the admin token).
 
+EARS=groq|own (the workflow's input): who writes down what is said in this
+run's videos (backend/ears.py), whoever does it for everybody else.
+
 Known limits: the grain level is a guess, not calibrated against real
 footage (it strongly affects file sizes, and with them "egress": what
 Modal bills for storing them in R2); egress_est, Railway's, is an
@@ -64,6 +67,7 @@ from pathlib import Path
 
 API = os.environ.get("CLEO_API", "https://api.cleocuts.com").rstrip("/")
 ADMIN = os.environ.get("CLEO_ADMIN_TOKEN", "")
+EARS = os.environ.get("EARS", "")
 SUMMARY = os.environ.get("GITHUB_STEP_SUMMARY")
 R2_THRESHOLD = 90 * 1024 * 1024  # same cut-over as the web app
 SINGLE_PUT_LIMIT = 4.5e9         # R2 single PUT max is 5 GiB
@@ -299,7 +303,9 @@ def http(method: str, path: str, data: bytes | None = None,
 
 def upload(video: Path, preset: str) -> str:
     settings = json.dumps({**PRESETS[preset], "whisper_model": "medium",
-                           "resolution": "1080", "_cost_test": True})
+                           "resolution": "1080", "_cost_test": True,
+                           **({"_ears": EARS} if EARS in ("groq", "own")
+                              else {})})
     size = video.stat().st_size
     if size > SINGLE_PUT_LIMIT:
         raise RuntimeError(f"{size / 1e9:.1f} GB is over the single-PUT limit; "

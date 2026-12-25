@@ -147,3 +147,11 @@ jobs:
             export CLEO_MODAL_ANALYZE=0
           fi
           modal deploy backend/modal_render.py
+
+      # Our own speech recognition (backend/ears.py, CLEO_EARS): an app of
+      # its own, after the render app, so that nothing here can keep that one
+      # from being deployed. Its first image takes ten minutes or so (the
+      # model, 3 GB, and the GPU's libraries, 2 GB).
+      - name: Deploy the speech recognition
+        if: steps.creds.outputs.ok == 'true' && !inputs.diagnose
+        run: modal deploy backend/modal_ears.py

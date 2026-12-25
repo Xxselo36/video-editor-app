@@ -288,7 +288,11 @@ def llm_outage_policy() -> str:
 def groq_budget_s() -> float:
     """CLEO_GROQ_ASH_BUDGET (160000): audio-seconds per hour the ingest
     tasks started in the last hour may be estimated at (80 % of the
-    Groq Developer tier's 200k)."""
+    Groq Developer tier's 200k). 0, no limit: also while our own speech
+    recognition does the work (backend/ears.py)."""
+    from backend import ears
+    if ears.engine() == "own":
+        return 0.0
     return max(0.0, _float("CLEO_GROQ_ASH_BUDGET", 160_000.0))
 
 

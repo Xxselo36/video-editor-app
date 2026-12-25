@@ -65,6 +65,12 @@ RATES: dict[str, float] = {
     # cpu=8, memory=16 GiB
     "modal_analyze_cores": 8,
     "modal_analyze_gib": 16,
+    # Our own speech recognition (backend/modal_ears.py): the GPU's price,
+    # with its cpu=4, memory=8 GiB
+    "modal_a10_s": 0.000275,
+    "modal_l4_s": 0.000206,
+    "ears_cores": 4,
+    "ears_gib": 8,
     # Data that leaves Modal, $ per GiB: billed since 2026-10-01, and what
     # a container stores in R2 counts (its volume doesn't). The first TiB
     # of a month is free; booked as if it were used up: what a video costs
@@ -89,6 +95,11 @@ LATEST = frozenset({"modal_stored_bytes"})
 # with the usage, from Modal too, but is none: the newest word counts, and
 # _book makes an event of it instead of a cost of the job.
 _QUOTA = ("groq_day_limit", "groq_day_left")
+
+# Our own speech recognition failed and Groq was asked (record_ears_failed):
+# counted on the job, and _book makes an event of it (GET /status
+# ears_failed).
+_EARS_FAILED = "ears_failed"
 
 
 def _cpu_seconds() -> float:
@@ -149,6 +160,25 @@ def record_groq_quota(limit: int, left: int) -> None:
     bucket = _current()
     if bucket is not None:
         bucket.update(zip(_QUOTA, (float(limit), float(left))))
+
+
+def record_ears(seconds: float, gpu: str = "A10") -> None:
+    """Add seconds of a GPU machine that wrote down speech for us
+    (backend/modal_ears.py _paid: the start and the idle time after are in
+    them)."""
+    bucket = _current()
+    if bucket is None:
+        return
+    per_s = (RATES.get(f"modal_{gpu.lower()}_s", RATES["modal_a10_s"])
+             + RATES["modal_core_s"] * RATES["ears_cores"]
+             + RATES["modal_gib_s"] * RATES["ears_gib"])
+    _add(bucket, "ears_s", seconds)
+    _add(bucket, "usd_ears", seconds * per_s)
+
+
+def record_ears_failed() -> None:
+    """Our own speech recognition failed, Groq is asked."""
+    record_event(_EARS_FAILED)
 
 
 def record_modal(wall_seconds: float, cores: float | None = None,
@@ -294,6 +324,12 @@ def _book(job_id: str, stage: str, bucket: dict[str, float],
                                {"limit": int(limit), "left": int(left)})
         except Exception as e:
             print(f"[costs] noting Groq's quota failed: {type(e).__name__}",
+                  flush=True)
+    if bucket.get(_EARS_FAILED):
+        try:
+            store.record_event("ears_failed", None, {"stage": stage})
+        except Exception as e:
+            print(f"[costs] noting ears_failed failed: {type(e).__name__}",
                   flush=True)
 
     def _merge(job):

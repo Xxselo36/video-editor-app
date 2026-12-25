@@ -1,8 +1,8 @@
 """Has a package that we ship a known security hole that we haven't looked at?
 
 Asks for
-  - every package in backend/requirements.lock: the server and the Modal
-    images (the OSV database, osv.dev), and
+  - every package in backend/requirements.lock and requirements-gpu.lock:
+    the server and the Modal images (the OSV database, osv.dev), and
   - the production packages of web/ and backend/captions/ (npm audit; high
     and critical only).
 What we have looked at, and why it doesn't concern us, stands in
@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Callable, NamedTuple, TypeVar
 
 ROOT = Path(__file__).resolve().parents[2]
-LOCK = "backend/requirements.lock"
+LOCKS = ("backend/requirements.lock", "backend/requirements-gpu.lock")
 NPM = ("web", "backend/captions")
 LOOKED_AT = ".github/known-holes.toml"
 #: The code that ships, for an entry's `unused`.
@@ -70,8 +70,8 @@ def locked(text: str) -> list[tuple[str, str]]:
     return re.findall(r"^([a-z0-9][a-z0-9-]*)==([^\s;]+)", text, re.M)
 
 
-def python_holes() -> list[Hole]:
-    packages = locked((ROOT / LOCK).read_text())
+def python_holes(lock: str) -> list[Hole]:
+    packages = locked((ROOT / lock).read_text())
     answer = _twice(lambda: _json(f"{OSV}/querybatch", {"queries": [
         {"package": {"ecosystem": "PyPI", "name": n}, "version": v}
         for n, v in packages]}))["results"]
@@ -128,7 +128,7 @@ def main() -> int:
     known = {i for e in entries if still_right(e, today) for i in e["ids"]}
     holes: list[Hole] = []
     failed = False
-    for what, ask in [(LOCK, python_holes),
+    for what, ask in [*((f, lambda f=f: python_holes(f)) for f in LOCKS),
                       *((f, lambda f=f: npm_holes(f)) for f in NPM)]:
         try:
             found = ask()

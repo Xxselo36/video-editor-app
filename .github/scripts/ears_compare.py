@@ -41,10 +41,20 @@ DIS_EN = "Uh, so, uhm, I have, hmm, like an idea."
 DIS_DE = "Ähm, also, äh, ich hab da, hm, so eine Idee."
 PROMPT = f"{WAKE} {DIS_EN} {DIS_DE}"        # src/audio.py's
 
-# (language folder, FLEURS code, Piper voice)
-VOICES = {"de": "de_DE-thorsten-medium", "en": "en_US-ryan-medium"}
+# Piper's voices of a language (the first one unless a recording names
+# another), and FLEURS' name for it.
+VOICES = {"de": ("de_DE-thorsten-medium", "de_DE-kerstin-low"),
+          "en": ("en_US-ryan-medium", "en_US-lessac-medium"),
+          "fr": ("fr_FR-siwis-medium",), "it": ("it_IT-paola-medium",),
+          "es": ("es_ES-davefx-medium",), "pt": ("pt_BR-faber-medium",),
+          "pl": ("pl_PL-gosia-medium",), "nl": ("nl_BE-nathalie-medium",),
+          "tr": ("tr_TR-dfki-medium",), "ru": ("ru_RU-irina-medium",)}
 FLEURS = {"de": "de_de", "en": "en_us", "tr": "tr_tr", "es": "es_419",
-          "fr": "fr_fr", "pl": "pl_pl"}
+          "fr": "fr_fr", "pl": "pl_pl", "it": "it_it", "pt": "pt_br",
+          "nl": "nl_nl", "ru": "ru_ru"}
+# What lies under the voice, and how loud it is (dB of full scale; the
+# voices are at about -20).
+BEDS = {"clean": -66, "noise": -38, "music": -34, "loud": -28}
 # What a voice says for each command, as a German and an American say it.
 SAY = {
     "de": {"start": "Kleo Start.", "cut": "Kleo Katt.", "keep": "Kleo Kiep.",
@@ -90,13 +100,47 @@ def trimmed(x: np.ndarray) -> np.ndarray:
     return x * (0.5 / max(1e-6, np.abs(x).max()))
 
 
+def texts(data: Path, lang: str) -> dict[str, str]:
+    """{file: what is read in it}"""
+    with open(data / f"{FLEURS[lang]}.dev.tsv", encoding="utf-8") as f:
+        return {row[1]: row[2] for row in
+                csv.reader(f, delimiter="\t", quoting=csv.QUOTE_NONE)}
+
+
+def lines(data: Path, lang: str, rnd: random.Random):
+    """(text, None): sentences for a synthetic voice."""
+    every = sorted({t for t in texts(data, lang).values()
+                    if not re.search(r"\d", t)})
+    rnd.shuffle(every)
+    for text in every:
+        yield text, None
+
+
+def bed(kind: str, n: int) -> np.ndarray:
+    """`n` samples of what lies under the voice."""
+    rng = np.random.default_rng(7)
+    if kind in ("clean", "noise"):
+        x = rng.standard_normal(n)
+    else:       # four chords, a beat, and a little air
+        t = np.arange(n) / RATE
+        chord = np.floor(t / 2).astype(int) % 4
+        x = np.zeros(n)
+        for tones in ((220, 277.2, 329.6), (174.6, 220, 261.6),
+                      (196, 246.9, 293.7), (164.8, 207.7, 246.9)):
+            on = chord == ((220, 174.6, 196, 164.8).index(tones[0]))
+            for f in tones:
+                x += on * (np.sin(2 * np.pi * f * t)
+                           + 0.4 * np.sin(4 * np.pi * f * t))
+        beat = np.exp(-30 * (t % 0.5)) * rng.standard_normal(n) * 3
+        x = x * (0.7 + 0.3 * np.exp(-3 * (t % 1.0))) + beat
+    x = x.astype(np.float32)
+    return x * (10 ** (BEDS[kind] / 20) / np.sqrt((x ** 2).mean()))
+
+
 def sentences(data: Path, lang: str, rnd: random.Random):
     """(text, sound) of people reading, one after the other."""
     code = FLEURS[lang]
-    text: dict[str, str] = {}
-    with open(data / f"{code}.dev.tsv", encoding="utf-8") as f:
-        for row in csv.reader(f, delimiter="\t", quoting=csv.QUOTE_NONE):
-            text[row[1]] = row[2]
+    text = texts(data, lang)
     with tarfile.open(data / f"{code}.dev.tar.gz") as tar:
         members = [m for m in tar if m.name.endswith(".wav")][:120]
         rnd.shuffle(members)
@@ -124,8 +168,12 @@ class Voice:
 
 def recording(data: Path, name: str, minutes: float) -> dict[str, Any]:
     """{name, lang, audio, said: [{kind, text, start, end}]}. `name`:
-    <language>-people, <language>-commands, <language>-noise."""
-    lang, kind = name.split("-")
+    <language>-people | -commands | -voice, then the number of a voice and
+    what lies under it, if wanted: de-commands-1-music."""
+    lang, kind, *more = name.split("-")
+    if kind == "noise":
+        kind, more = "people", ["0", "noise"]
+    which, under = (more + ["0", "clean"][len(more):])[:2]
     rnd = random.Random(name)
     parts: list[np.ndarray] = []
     said: list[dict] = []
@@ -141,8 +189,9 @@ def recording(data: Path, name: str, minutes: float) -> dict[str, Any]:
         add(np.zeros(int(seconds * RATE), np.float32))
 
     quiet(1.0)
-    source = sentences(data, lang, rnd)
-    voice = Voice(data, VOICES[lang]) if kind == "commands" else None
+    voice = (None if kind == "people"
+             else Voice(data, VOICES[lang][int(which)]))
+    source = (sentences if voice is None else lines)(data, lang, rnd)
     order = ["start", "cut", "keep", "cut", "keep", "stop", "go", "cut", "keep"]
     n = 0
     while at < minutes * 60:
@@ -152,13 +201,13 @@ def recording(data: Path, name: str, minutes: float) -> dict[str, Any]:
             break
         if voice is not None:
             text = " ".join(text.split()[:14])
-            if rnd.random() < 0.35:
+            if lang in FILLERS and rnd.random() < 0.35:
                 text = rnd.choice(FILLERS[lang]) + text
             sound = voice.say(text)
         a, b = add(sound)
         said.append({"kind": "speech", "text": text, "start": a, "end": b})
         quiet(rnd.choice(PAUSES))
-        if voice is not None:
+        if kind == "commands":
             cmd = order[n % len(order)]
             n += 1
             a, b = add(voice.say(SAY[lang][cmd]))
@@ -166,8 +215,7 @@ def recording(data: Path, name: str, minutes: float) -> dict[str, Any]:
                          "start": a, "end": b})
             quiet(rnd.choice(PAUSES[1:]))
     x = np.concatenate(parts)
-    noise = np.random.default_rng(7).standard_normal(len(x)).astype(np.float32)
-    x = x + noise * (10 ** (-38 / 20) if kind == "noise" else 10 ** (-66 / 20))
+    x = x + bed(under, len(x))
     return {"name": name, "lang": lang, "said": said, "minutes": len(x) / RATE / 60,
             "audio": np.clip(x, -1, 1)}
 
@@ -335,6 +383,12 @@ def groq(rec: dict, language: str | None = None
     return flat(r["segments"]), r["language"], time.monotonic() - t
 
 
+def heard_words(segments: Any) -> list[dict]:
+    return [{"word": w.word, "start": float(w.start), "end": float(w.end),
+             "probability": float(w.probability)}
+            for s in segments for w in s.words or []]
+
+
 class Own:
     """faster-whisper with one of the ways to run it (`mode`)."""
 
@@ -373,10 +427,44 @@ class Own:
             segs, info = self.model.transcribe(
                 audio, condition_on_previous_text=False,
                 vad_filter="vad" in more, **common)
-        words = [{"word": w.word, "start": float(w.start), "end": float(w.end),
-                  "probability": float(w.probability)}
-                 for s in segs for w in s.words or []]
+        words = heard_words(segs)
+        if "again" in more:         # what it skipped, once more by itself
+            words = self.again(audio, words, info.language, common)
+        if "fit" in more:           # as the service gives them
+            from backend import word_times
+            words = word_times.settle(words, audio)
         return words, info.language, time.monotonic() - t
+
+    def again(self, audio: np.ndarray, words: list[dict], language: str,
+              common: dict) -> list[dict]:
+        """The batched way writes down each window once and now and then
+        skips a sentence of it: every stretch with sound but without words
+        in which there is a voice is heard once more."""
+        from backend import word_times
+        from faster_whisper.vad import VadOptions, get_speech_timestamps
+        clips = [{k: a + c[k] / RATE for k in ("start", "end")}
+                 for a, b in word_times.unheard(words, audio)
+                 for c in get_speech_timestamps(
+                     audio[int(a * RATE):int(b * RATE)],
+                     VadOptions(max_speech_duration_s=30, speech_pad_ms=200,
+                                min_silence_duration_ms=500))]
+        if not clips:
+            return words
+        segs, _info = self.batched.transcribe(
+            audio, clip_timestamps=clips, batch_size=8,
+            **{**common, "language": language})
+        # (over music and noise it repeats itself, and says it heard nobody;
+        # the service leaves out more: backend/modal_ears.py _new)
+        more = [{**w, "again": [round(float(x), 3) for x in (
+                    s.no_speech_prob, s.avg_logprob,
+                    max(min(s.end, c["end"]) - max(s.start, c["start"])
+                        for c in clips))]}
+                for s in segs if s.no_speech_prob < 0.6
+                for w in heard_words([s])]
+        print(f"   again: {len(clips)} clips, "
+              f"{sum(c['end'] - c['start'] for c in clips):.1f} s, "
+              f"{len(more)} words", flush=True)
+        return sorted(words + more, key=lambda w: w["start"])
 
 
 def line(who: str, rec: dict, m: dict, lang: str, took: float) -> str:

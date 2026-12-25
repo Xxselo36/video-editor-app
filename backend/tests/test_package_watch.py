@@ -40,7 +40,10 @@ def watch(monkeypatch, tmp_path):
     spec.loader.exec_module(mod)
     (tmp_path / "backend").mkdir()
     (tmp_path / ".github").mkdir()
-    (tmp_path / mod.LOCK).write_text(LOCK)
+    server, gpu = mod.LOCKS
+    (tmp_path / server).write_text(LOCK)
+    (tmp_path / gpu).write_text("nvidia-cudnn-cu12==9.0.0 \\\n"
+                                "    --hash=sha256:00\n")
     monkeypatch.setattr(mod, "ROOT", tmp_path)
     monkeypatch.setattr(mod, "NPM", ("web",))
     monkeypatch.setattr(mod, "RETRY_WAIT_S", 0)
@@ -79,7 +82,8 @@ def entry(*ids, more=""):
 
 def test_every_locked_version_is_asked_about_and_nothing_found_is_green(watch, capsys):
     assert watch.run() == 0
-    assert watch.asked == [("brotli", "1.2.0"), ("pillow", "13.0.0")]
+    assert watch.asked == [("brotli", "1.2.0"), ("pillow", "13.0.0"),
+                           ("nvidia-cudnn-cu12", "9.0.0")]
     assert "::error" not in capsys.readouterr().out
 
 
@@ -177,7 +181,7 @@ def test_the_workflow_runs_every_week_and_on_new_versions_without_keys(watch):
     data = yaml.safe_load(text)
     assert re.fullmatch(r"\d+ \d+ \* \* [0-6]", data[True]["schedule"][0]["cron"])
     assert "workflow_dispatch" in data[True]
-    asked = {watch.LOCK, watch.LOOKED_AT, "web/package-lock.json",
+    asked = {*watch.LOCKS, watch.LOOKED_AT, "web/package-lock.json",
              "backend/captions/package-lock.json"}
     assert asked <= set(data[True]["pull_request"]["paths"])
     assert all((REPO / p).exists() for p in data[True]["pull_request"]["paths"])

@@ -2018,7 +2018,8 @@ Versuch eines Tasks), `backend/pg_tasks.py` / `backend/jobs.py`
 | `CLEO_START_TIMEOUT_S` | 300 | verteilt, aber von keinem Worker übernommen → zurück |
 | `CLEO_REAPER_GRACE_S` | 200 | nach Übernahme der Führung so lange nichts zurückholen (laufende Worker bekommen eine volle Lease). Ausnahme: was der Server davor in der Hand hatte, sobald ein Heartbeat fehlt |
 | `CLEO_PRIORITY_OFFSETS_S` | `{"studio":-120,"pro":-60,"starter":0,"service":600}` | Vorrang als Zeitgutschrift (Kosten-/Lasttests weichen 10 min) |
-| `CLEO_GROQ_ASH_BUDGET` | 160000 | geschätzte Groq-Audio-Sekunden pro Stunde, darüber warten Analysen. Ein Video zählt so viel, wie es lang ist |
+| `CLEO_EARS` | `groq` | wer Gesprochenes aufschreibt: `groq` = Groq, `own` = unsere eigene Spracherkennung auf Modal, Groq springt ein (**11.6**) |
+| `CLEO_GROQ_ASH_BUDGET` | 160000 | geschätzte Groq-Audio-Sekunden pro Stunde, darüber warten Analysen. Ein Video zählt so viel, wie es lang ist. Gilt nicht mit `CLEO_EARS=own` |
 | `CLEO_PROVIDER_HOLD_S` | 7200 | so lange wartet eine Analyse, wenn Groq oder Modal nichts annimmt oder die Platte voll ist, dann Fehler + Erstattung. Gezählt ab dem Beginn des Ausfalls (kam das Video später: ab dem Upload) und bis der Dienst wieder ein Video bedient hat, bis zu 20 min länger, solange gerade eines nachfragt; die Zeit in der eigenen Schlange zählt nicht |
 | `CLEO_RENDER_HOLD_S` | 1800 | dasselbe für einen Export, wenn Modal nichts annimmt, dann zurück in den Editor (`render_unavailable`) |
 | `CLEO_LLM_HOLD_S` | 1800 | so lange wartet eine Analyse bei Anthropic-Ausgabenlimit, dann läuft sie ohne LLM-Schritte weiter (mit `processing_warnings`) |
@@ -2185,9 +2186,9 @@ und mehr als 2 Analysen laufen auf Railway nie gleichzeitig.
    `GET /admin/queue` zeigt `"executor": "modal"`, `limit` 20,
    `max_queue` 200.
 5. Optional `CLEO_MAX_RUNNING_INGEST` (20) und `CLEO_MAX_QUEUE` (200)
-   anpassen. Die echte Obergrenze ist meist Groq: das Audio-Budget
-   `CLEO_GROQ_ASH_BUDGET` (11.1) gilt weiter und lässt Analysen sonst
-   warten.
+   anpassen. Schreibt Groq das Gesprochene auf (11.6), ist meist Groq die
+   echte Obergrenze: das Audio-Budget `CLEO_GROQ_ASH_BUDGET` (11.1) lässt
+   Analysen sonst warten.
 
 **Ausschalten:** Railway → `CLEO_EXECUTOR_INGEST` löschen → Deploy.
 Neue Analysen laufen wieder auf Railway (mit Plattenprüfung, Limits 2/20
@@ -2210,8 +2211,8 @@ nicht mehr.)
 
 Nicht-geheime Analyse-Schalter von Railway (`CLEO_DISFLUENT_PROMPT`,
 `CLEO_SUSTAINED_VOWEL_CUTS`, `CLEO_GROQ_MAX_RETRY_WAIT`,
-`CLEO_GROQ_DEBUG`, `CLEO_CAPTION_PRESETS_LIVE`) schickt das Backend bei
-jedem Aufruf mit; Keys nie.
+`CLEO_GROQ_DEBUG`, `CLEO_CAPTION_PRESETS_LIVE`, `CLEO_EARS`) schickt das
+Backend bei jedem Aufruf mit; Keys nie.
 
 **Kosten** (Modal $0,0000131 pro Kern-s und $0,00000222 pro GiB-s →
 8 Kerne + 16 GiB ≈ **$0,00014/s ≈ $0,50 pro Container-Stunde**, nur
@@ -2231,6 +2232,65 @@ Modals eigenes Volume zählt nicht. Ein 10-Minuten-Handyvideo schickt etwa
 wie alles andere an ihm zusammen. `GET /admin/costs` nennt es
 `usd_egress` und rechnet, als wäre das freie TiB schon verbraucht;
 `usd_egress_est` ist die Schätzung für Railway.
+
+### 11.6 Eigene Spracherkennung (`CLEO_EARS`)
+
+Dasselbe Modell wie bei Groq (Whisper large-v3), aber auf einer eigenen
+Grafikkarte bei Modal: die App `cleocuts-ears` (`backend/modal_ears.py`).
+Sie läuft nur, während sie etwas aufschreibt, und kurz danach. Einen
+neuen Schlüssel oder ein neues Secret braucht sie nicht.
+
+| `CLEO_EARS` | Analysen und zurückgeholte Stellen im Editor |
+|---|---|
+| nicht gesetzt oder `groq` | schreibt Groq auf, wie bisher |
+| `own` | schreiben wir selbst auf. Klappt das nicht, springt Groq ein: wenn unsere App einen Fehler hat, zu spät antwortet oder Modal keine Grafikkarte frei hat (Analyse: 2,5 Minuten Wartezeit, eine Stelle im Editor: 1 Minute). Kann Groq auch nicht, wartet die Analyse wie bei jedem Ausfall (`breaker_open`, bis zu 2 h) |
+
+Mit `own` gelten Groqs Grenzen nicht mehr: kein Stundenbudget, kein
+Anteil vom Tag, und `groq_low` warnt nur noch, wenn Groq gerade
+einspringt. Lehnt Groq den Schlüssel ab, warnt `groq_key` weiterhin: Dann
+fehlt die Reserve. Der Schlüssel `GROQ_API_KEY` bleibt trotzdem, wo er
+ist (Railway und Modal-Secret `cleocuts-ai`), sonst gibt es keine
+Reserve.
+
+**Einschalten:**
+
+1. GitHub → Actions → „Deploy Modal render“ (läuft nach jedem Merge von
+   selbst). Der letzte Schritt, „Deploy the speech recognition“, muss grün
+   sein. Beim ersten Mal dauert er etwa zehn Minuten. Ist er rot, laufen
+   Analysen und Exporte trotzdem: Ihr Teil ist dann schon erneuert.
+2. Prüfen: Actions → **Compare AI models**, `steps`: `ears --service`.
+   Zeigt für dieselben Aufnahmen eine Zeile für Groq und eine für unsere:
+   falsche Wörter (`wrong %`), gefundene Befehle (`commands`), Wörter in
+   der Stille (`in silence`), Abstand der Wortzeiten (`begin`, `end`).
+   Kostet ein paar Cent und etwa zehn von Groqs Anfragen.
+3. Ein ganzes Video, ohne für andere etwas zu ändern: Actions → **Cost
+   test**, `runs` = `phone1080:2`, `ears` = `own`. In der Tabelle steht
+   unter „Teile“ dann `ears` und kein `groq`. Steht dort beides, ist Groq
+   eingesprungen.
+4. Railway → Backend-Service → Variables: `CLEO_EARS` = `own` → Deploy.
+   **Ops inspect** zeigt danach „speech recognition: our own“.
+
+**Zurück:** die Variable löschen (oder `groq`) → Deploy. Sofort schreibt
+wieder Groq auf. Fertige Projekte ändern sich nie.
+
+**Grenzen:** höchstens 8 Grafikkarten für Analysen und 2 für den Editor,
+zusammen die 10, die unser Tarif bei Modal erlaubt. Eine schreibt etwa 45
+Minuten Ton in einer Minute auf. Im Editor gehen höchstens 8 Stellen
+gleichzeitig; ist alles belegt, versucht es der Editor von selbst noch
+einmal.
+
+**Kosten:** 0,03 bis 0,035 Cent je Sekunde. Ein Video von 10 Minuten
+braucht 12 Sekunden, dazu etwa 10 zum Starten und 15 Leerlauf, wenn
+gerade kein anderes kommt: 0,5 bis 1,3 Cent (Groq: 1,9 Cent). Jeder
+Aufruf bucht Start und Leerlauf mit (`usd_ears`, `ears_s`), die
+Tagesgrenze der Ausgaben zählt sie also mit. Mehr als rund 12 Dollar in
+der Stunde kann es nie werden: So viel kosten alle 10 Grafikkarten ohne
+Pause. Eine, die hängt, wird abgeschaltet, wenn Groq einspringt.
+
+**Modell oder Pakete ändern:** Modell mit Prüfsummen oben in
+`backend/modal_ears.py`; die Bibliotheken der Grafikkarte stehen in
+`backend/requirements-gpu.txt` (`scripts/lock-packages.sh`). Danach
+Schritt 2, bevor es zusammengeführt wird.
 
 ## 12. Untertitel v2 im Export (UT4)
 

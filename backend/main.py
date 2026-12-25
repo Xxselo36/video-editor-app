@@ -83,7 +83,7 @@ import uuid
 from collections import OrderedDict
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
-from typing import Any, AsyncIterator, Callable, Iterable
+from typing import Any, AsyncIterator, Callable, Iterable, Iterator
 from urllib.parse import urlencode
 from weakref import WeakValueDictionary
 
@@ -115,6 +115,7 @@ from backend import (account_deletion, admin_accounts,  # noqa: E402
 from backend import doc as edit_doc  # noqa: E402
 from backend import captions_v2  # noqa: E402
 from backend import font_subset  # noqa: E402
+from backend import ears  # noqa: E402
 from backend import errors  # noqa: E402
 from backend import exports  # noqa: E402
 from backend import length_cap  # noqa: E402
@@ -2714,6 +2715,10 @@ def _clean_settings(parsed: dict, user: User | None,
     if "_cost_test" in parsed and (user.is_service if user is not None
                                    else admin_token):
         out["_cost_test"] = parsed["_cost_test"]
+        # Whose speech recognition this one gets (backend/ears.py), whoever
+        # does it for the others.
+        if parsed.get("_ears") in ears.ENGINES:
+            out["_ears"] = parsed["_ears"]
     return out
 
 
@@ -3072,7 +3077,7 @@ app.add_api_route("/ready", ready, methods=["HEAD"], include_in_schema=False)
 # most once an hour (backend/provider_keys.py).
 STATUS_CODES = ("spend_high", "spend_cap", "analyses_failing",
                 "breaker_open", "backup_stale", "anthropic_key", "groq_key",
-                "groq_low", "access_config", "status_error")
+                "groq_low", "ears_failed", "access_config", "status_error")
 _STATUS_TTL_S = 60.0
 # Longer than this (a hung database): status_error.
 _STATUS_TIMEOUT_S = 20.0
@@ -3147,6 +3152,22 @@ def _groq_low(now: float) -> bool:
     return left is not None and left < _GROQ_LOW
 
 
+# GET /status ears_failed: for so long after Groq last had to step in.
+_EARS_FAILED_S = 6 * 3600.0
+
+
+def _ears_failed(now: float) -> bool:
+    """Our own speech recognition is to do the work, and a little while ago
+    it couldn't: Groq did (backend/ears.py)."""
+    return ears.engine() == "own" and bool(store.events(
+        now - _EARS_FAILED_S, kinds=("ears_failed",), limit=1, newest=True))
+
+
+def _groq_works(now: float) -> bool:
+    """Does Groq write down what is said now: always, or as the reserve?"""
+    return ears.engine() != "own" or _ears_failed(now)
+
+
 def status_alerts(now: float | None = None) -> list[str]:
     """The codes GET /status answers with, checked now (STATUS_CODES
     order). A check that can't run adds status_error (its exception's
@@ -3193,8 +3214,13 @@ def status_alerts(now: float | None = None) -> list[str]:
     keys = provider_keys.states()
     for provider in provider_keys.PROVIDERS:
         check(f"{provider}_key",
-              lambda p=provider: provider_keys.bad(keys.get(p, "")))
-    check("groq_low", lambda: _groq_low(now))
+              # (Groq as the reserve: a refused key is told before it is
+              # needed, a missing one is meant so.)
+              lambda p=provider: provider_keys.bad(keys.get(p, ""))
+              and (p != "groq" or keys.get(p) == "rejected"
+                   or _groq_works(now)))
+    check("groq_low", lambda: _groq_low(now) and _groq_works(now))
+    check("ears_failed", lambda: _ears_failed(now))
     # The access settings can't work as set (e.g. the gate on without a
     # way to read verified e-mail addresses): nobody would get in.
     check("access_config", lambda: access.config_problem() is not None)
@@ -6850,13 +6876,10 @@ def _span_lock(job_id: str) -> threading.Lock:
 
 
 def _check_span_requests(user: User | None) -> None:
-    """Groq counts requests, whatever they cost, and everybody's together:
-    a span may only take one while the analyses keep their share of the
-    day's (503 transcription_unavailable; Retry-After: when it is back, as
-    far as anybody knows now), and an account, with the others
-    of its beta approval (access.budget_scope), at most span_tx.PER_DAY in
-    24 h (429 usage_limit + scope, resets_at), counted in the spend ledger.
-    That number not for the owner."""
+    """An account may have, with the others of its beta approval
+    (access.budget_scope), at most span_tx.PER_DAY spans in 24 h (429
+    usage_limit + scope, resets_at), counted in the spend ledger. Not for
+    the owner."""
     now = time.time()
     if user is not None and not access.limits_exempt(user):
         mine = [r["at"] for r in store.spend_rows(
@@ -6867,7 +6890,14 @@ def _check_span_requests(user: User | None) -> None:
             raise ApiRefusal(429, "usage_limit", scope="day",
                              headers=limits.retry_after(until - now),
                              **errors.resets_at_param(until))
-    left = _groq_share_left(now)
+
+
+def _check_groq_share() -> None:
+    """Groq counts requests, whatever they cost, and everybody's together:
+    a span may only take one while the analyses keep their share of the
+    day's (503 transcription_unavailable; Retry-After: when it is back, as
+    far as anybody knows now)."""
+    left = _groq_share_left(time.time())
     if left is None:
         if _SPAN_BLIND.allow("all"):
             return
@@ -6878,6 +6908,27 @@ def _check_span_requests(user: User | None) -> None:
         wait = (span_tx.FOR_ANALYSES - left) * 86400
     raise ApiRefusal(503, "transcription_unavailable",
                      headers=limits.retry_after(wait))
+
+
+# Our own speech recognition: so many spans of all of us at once, each of
+# them a thread of this server for up to ears.PASSAGE_WAIT_S.
+_OWN_SPANS = threading.BoundedSemaphore(ears.PASSAGES_AT_ONCE)
+
+
+@contextmanager
+def _own_turn(listener: ears.Listener) -> Iterator[None]:
+    """One of those (503 transcription_unavailable when all are taken: the
+    editor asks again by itself). Groq's need none."""
+    if listener.engine != "own":
+        yield
+        return
+    if not _OWN_SPANS.acquire(blocking=False):
+        raise ApiRefusal(503, "transcription_unavailable",
+                         headers={"Retry-After": "10"})
+    try:
+        yield
+    finally:
+        _OWN_SPANS.release()
 
 
 def _span_answer(doc: dict, span: dict, rev: float,
@@ -6901,11 +6952,11 @@ def transcribe_span(job_id: str, payload: Any = Body(...),
     video at most its own length in Groq's billed seconds (409
     span_limit), and none from twice the daily spend cap (503
     beta_full_today, like an export; with the per-account cost guard on
-    also 429 usage_limit). So many a day of one account (429 usage_limit),
-    and none of the requests the analyses need (503
-    transcription_unavailable: _check_span_requests). Paid work, so it needs
-    access when it starts (the access gate: 403 no_access,
-    backend/access.py)."""
+    also 429 usage_limit). So many a day of one account (429 usage_limit:
+    _check_span_requests), and none of the requests at Groq that the
+    analyses need (503 transcription_unavailable: _check_groq_share). Paid
+    work, so it needs access when it starts (the access gate: 403
+    no_access, backend/access.py)."""
     who = _saver(user, job_id)
     job = get_owned_job(job_id, user, TRANSCRIPT)
     refusal = _doc_state_refusal(job)
@@ -6920,7 +6971,7 @@ def transcribe_span(job_id: str, payload: Any = Body(...),
         raise ApiRefusal(429, "too_many_requests", headers={"Retry-After": "60"})
     lock = _span_lock(job_id)
     # never wait for another span of this job: a request thread is held
-    # for its ffmpeg + Groq time at most once (the editor retries later)
+    # for its ffmpeg + listening at most once (the editor retries later)
     if not lock.acquire(blocking=False):
         raise ApiRefusal(409, "busy", headers={"Retry-After": "5"})
     try:
@@ -6949,6 +7000,12 @@ def transcribe_span(job_id: str, payload: Any = Body(...),
             raise ApiRefusal(409, "span_limit", limit_s=round(budget))
         _cost_gate(user, export=True, action="span")
         _check_span_requests(user)
+        # Who writes it down. Groq's share of the day matters where Groq
+        # does, in our own's place too.
+        listener = ears.Listener((job.settings or {}).get("_ears"),
+                                 passage=True, reserve=_check_groq_share)
+        if listener.engine != "own":
+            _check_groq_share()
         key = job.proxy_key or job.mezz_key
         if not key:
             raise ApiRefusal(409, "media_expired")
@@ -6966,13 +7023,14 @@ def transcribe_span(job_id: str, payload: Any = Body(...),
         language = ((job.settings or {}).get("spoken_language")
                     or (job.doc or {}).get("language") or None)
         try:
-            # Groq, paid by us (the job's costs, the spend ledger). The
-            # call counts against the video's budget even when it fails
+            # Paid by us (the job's costs, the spend ledger). The call
+            # counts against the video's budget even when it fails
             # (merged into job.costs as the stage ends, whatever happens).
-            with costs.tracking(job_id, "span") as bucket:
+            with (_own_turn(listener),
+                  costs.tracking(job_id, "span") as bucket):
                 bucket["span_audio_s"] = cost
                 raw, offset = span_tx.transcribe(source, span, language,
-                                                 job.duration)
+                                                 job.duration, listener)
                 # what Groq billed, if more (a second language pass)
                 bucket["span_audio_s"] = max(
                     cost, float(bucket.get("groq_audio_s") or 0.0))
@@ -7969,7 +8027,8 @@ def capacity_report(now: float | None = None) -> dict[str, Any]:
             "max_queue": (taskq.max_queue() if queue
                           else _env_int("CLEO_MAX_QUEUE", 20)),
             "running_ingest": (taskq.running_limit("ingest") if queue
-                               else _ANALYZE_SLOTS.limit())}
+                               else _ANALYZE_SLOTS.limit()),
+            "speech": ears.engine()}
     # Counts per code over each whole window (grouped in the database),
     # and the 50 newest refusals (newest first).
     by_code = {label: store.event_counts(now - span, "upload_refused",
