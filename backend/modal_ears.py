@@ -213,10 +213,16 @@ def _new(found: list[Any], more: list[Any]) -> list[Any]:
             continue
         mine = plain(s.words)
         at = bisect_left(said, s.words[0].start, key=lambda w: w.start)
-        near = plain(said[max(0, at - len(mine) - 2):at + len(mine) + 2])
-        same = SequenceMatcher(None, near, mine, False).find_longest_match()
-        if same.size * 2 <= len(mine):
-            out.append(s)
+        near = said[max(0, at - len(mine) - 2):at + len(mine) + 2]
+        same = SequenceMatcher(None, plain(near), mine,
+                               False).find_longest_match()
+        if same.size * 2 > len(mine):
+            first, last = s.words[same.b], s.words[same.b + same.size - 1]
+            # (a sentence said twice stands further off than it is long)
+            if (len(mine) <= 3 or abs(near[same.a].start - first.start)
+                    < last.end - first.start):
+                continue
+        out.append(s)
     return out
 
 

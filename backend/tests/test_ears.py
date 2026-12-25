@@ -650,13 +650,15 @@ def test_a_second_look_adds_only_what_was_not_there(service):
              _spoken("Option für Menschen, die planen", 10)]
     new = _spoken("Ein Jahr Auszeit", 3)
     command = _spoken("Cleo cut.", 2)       # (one word of it is near)
+    twice = _spoken("Option für Menschen, die planen", 14)  # (said again)
     assert service._new(found, [
-        command, new,
+        command, new, twice,
         _spoken("Äh, " * 20, 7, nobody=0.56, circles=20.3),     # circles
         _spoken("Äh, äh.", 7, nobody=0.94),                     # nobody
         _spoken("beliebtere Option für", 8),                    # there
         _spoken("option", 8.5),
-        _segment("", None)]) == [command, new]
+        _spoken("Option für Menschen, die planen", 8),
+        _segment("", None)]) == [command, new, twice]
 
 
 def test_the_transcript_has_the_shape_of_groqs(service):
