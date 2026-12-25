@@ -398,18 +398,19 @@ def analyze_video(
 
     # Hesitation-marker cleanup — Whisper's convention for audible
     # but unrecognized speech (typically 'äääh', throat clears, or
-    # mumbled syllables) is to output a punctuation-only "word" like
-    # '...' or '…'. Silence detection sees energy → keeps them in a
+    # mumbled syllables) is to output a "word" of dots only: '...' or
+    # '…'. Silence detection sees energy → keeps them in a
     # speech segment. Filler detector strips them to empty → skips.
-    # Cut them here.
+    # Cut them here. (A dash or a "%" of its own is no hesitation: words
+    # were said during its time.)
     if remove_fillers and analyzer._transcription:
         import re as _re
-        _punct_only = _re.compile(r"^[^\w]+$")
+        _dots_only = _re.compile(r"^(?:\.{2,}|…+)$")
         _hes_cuts: list[tuple[float, float]] = []
         for _seg in (analyzer._transcription.get("segments") or []):
             for _w in (_seg.get("words") or []):
                 _t = (_w.get("word", "") or "").strip()
-                if _t and _punct_only.match(_t):
+                if _t and _dots_only.match(_t):
                     _s = float(_w.get("start") or 0)
                     _e = float(_w.get("end") or 0)
                     if _e - _s > 0.15:  # ignore instant punctuation blips
