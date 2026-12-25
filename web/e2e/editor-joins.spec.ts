@@ -40,6 +40,7 @@ import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./support/fixtures";
 import { openWithStorage } from "./support/app";
+import { openVorschau } from "./support/vorschau";
 
 // (@alone: see playwright.config.ts)
 const TAG = { tag: ["@editor-v2", "@alone"] };
@@ -129,9 +130,13 @@ function manyClips(speedAt?: (i: number) => number, { fps, every }: Grid = AT_30
 type Frame = [mediaTime: number, presented: number, presentationTime: number, expectedDisplayTime?: number, callbackAt?: number, clock?: number];
 type Run = { frames: Frame[]; raf: number[]; seeks?: [at: number, to: number][]; rafClock?: number[] };
 
+/** The editor's player, and the project page's (the same EditPlayer). */
+const EDITOR = { video: "editor-video", play: "ed-play" };
+const VORSCHAU = { video: "preview-video", play: "preview-play" };
+
 /** Plays the whole edit from its start; every presented frame's mediaTime. */
-async function playThrough(page: Page, segs: Seg[]): Promise<Run> {
-  const v = page.getByTestId("editor-video");
+async function playThrough(page: Page, segs: Seg[], on = EDITOR): Promise<Run> {
+  const v = page.getByTestId(on.video);
   await v.evaluate((el) => {
     const video = el as HTMLVideoElement;
     const w = window as unknown as { __frames: Frame[] };
@@ -168,7 +173,7 @@ async function playThrough(page: Page, segs: Seg[]): Promise<Run> {
     requestAnimationFrame(tick);
   });
   const outDur = segs.reduce((a, s) => a + (s.end - s.start) / (s.speed ?? 1), 0);
-  await page.locator('[data-testid="ed-play"]:visible').first().click();
+  await page.locator(`[data-testid="${on.play}"]:visible`).first().click();
   // EditPlayer pauses at the end of the timeline
   await expect
     .poll(() => v.evaluate((el) => (el as HTMLVideoElement).paused), { timeout: (outDur + 20) * 1000, intervals: [500] })
@@ -475,5 +480,28 @@ test.describe("proxy playback: no cut frame at any join (wordcuts10)", TAG, () =
     expect(r.dropped2at1x).toBeLessThanOrEqual(busy ? Math.max(4, Math.ceil(r.skipped1x / 2), 1 + 3 * r.slowSeeks) : 1);
     expect(r.stallDrops).toBeLessThanOrEqual(2);
     expect(r.lastShown1x / r.ends1x).toBeGreaterThan(busy ? 0.5 : 0.75);
+  });
+
+  test("the Vorschau plays the same way: no cut frame at any join of a 60 fps video's proxy", async ({ page, stub }) => {
+    const grid = { fps: 30, every: 2 };
+    const media = frameVideo(grid);
+    const segs = manyClips(undefined, grid);
+    const job = await seedMany(stub, segs, grid);
+    await routeProxy(page, media);
+    await openVorschau(page, job.id, { query: "?captions=v2" });
+    const video = page.getByTestId("preview-video");
+    await expect(video).toHaveAttribute("src", /proxy-video/);
+    await expect.poll(() => video.evaluate((v) => (v as HTMLVideoElement).readyState), { timeout: 30_000 }).toBeGreaterThanOrEqual(1);
+    const run = await playThrough(page, segs, VORSCHAU);
+    const r = check(run, segs, 2, grid);
+    test.info().annotations.push({ type: "joins", description: JSON.stringify({ ...r, cut: r.cut.slice(0, 20), frames: run.frames.length }) });
+    expect(r.joins).toBeGreaterThanOrEqual(50);
+    expect(r.cut, "frames from cut ranges were on screen").toEqual([]);
+    expect(r.cutShort).toBe(0);
+    expect(r.cutInStall).toBeLessThanOrEqual(2);
+    const busy = r.skipped > 3 || r.slowSeeks > 0;
+    expect(r.dropped2).toBeLessThanOrEqual(busy ? Math.max(4, Math.ceil(r.skipped / 2), 1 + 8 * r.slowSeeks) : 1);
+    expect(r.stallDrops).toBeLessThanOrEqual(2);
+    expect(r.lastShown / r.ends).toBeGreaterThan(busy ? 0.5 : 0.75);
   });
 });

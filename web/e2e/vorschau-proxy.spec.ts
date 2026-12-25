@@ -120,8 +120,7 @@ test.describe("the Vorschau plays the proxy", TAG, () => {
 
     // At the end: play again starts the edit over.
     await page.getByTestId("preview-play").click();
-    await expect.poll(async () => (await read()).at(-1)!.t).toBeLessThan(14.1);
-    expect((await read()).at(-1)!.t).toBeGreaterThan(11.9);
+    await expect.poll(async () => inClip((await read()).at(-1)!, clips[0]), { timeout: 15_000 }).toBe(true);
     expect([posts, files]).toEqual([[], []]);
   });
 
