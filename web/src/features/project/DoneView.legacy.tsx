@@ -19,6 +19,7 @@ export type HookClip = {
 export function DoneView({
   jobId,
   downloadToken,
+  watchToken,
   outputs,
   socialCaption,
   socialHashtags,
@@ -27,6 +28,7 @@ export function DoneView({
 }: {
   jobId: string;
   downloadToken: string | undefined;
+  watchToken: string | undefined;
   outputs: string[];
   socialCaption: string;
   socialHashtags: string[];
@@ -41,7 +43,7 @@ export function DoneView({
     return opt ? t(opt.descKey) : t("app.done.mainEdit");
   };
 
-  const watchSrc = useFileUrl(jobId, "watch", downloadToken);
+  const watchSrc = useFileUrl(jobId, "watch", watchToken);
   const posterSrc = useMediaUrl(jobId, "thumbnail");
   const hashtagLine = socialHashtags
     .map((h) => `#${h.replace(/^#/, "")}`)

@@ -372,7 +372,7 @@ export default function ExportedVideo({
   const videoRef = useRef<HTMLVideoElement>(null);
   const playback = usePlayback(videoRef);
   const v = job.renders_ok ?? 0;
-  const src = useFileUrl(job.id, "watch", job.download_token, { v });
+  const src = useFileUrl(job.id, "watch", job.watch_token, { v });
   const thumbnail = useMediaUrl(job.id, "thumbnail", { v });
   const poster = useMediaUrl(job.id, "poster");
   const hasPoster = !!job.has_poster;

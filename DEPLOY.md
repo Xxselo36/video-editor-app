@@ -2339,8 +2339,11 @@ Mit Konten tragen die Adressen eines fertigen Videos das `download_token`
 ihres Projekts (`?t=`; es steht in `GET /jobs/{id}`, `GET /jobs` und
 `GET /jobs/status`): die im Player (`/watch`) und die der Downloads. Es
 öffnet das fertige Video, die Clips und die Untertitel-Dateien dieses
-Projekts, sonst nichts, am Tag der Ausgabe und am Tag danach (UTC). Der
-Editor und die Bilder nehmen weiter das `media_token` des Kontos aus
+Projekts, sonst nichts, am Tag der Ausgabe und am Tag danach (UTC).
+`GET /jobs/{id}` nennt es für den Player noch einmal als `watch_token`:
+Fehlt das, ist der Server älter als die Website (beim Deployen ein paar
+Minuten lang), und der Player nimmt wie früher das `media_token`. Der
+Editor und die Bilder nehmen immer das `media_token` des Kontos aus
 `GET /me`. Adressen von vorher, die es noch tragen, gehen, bis es abläuft.
 Code: `backend/exports.py` (Regeln), `backend/main.py` (`POST
 /jobs/{id}/reopen`, `POST /jobs/{id}/render`, `_run_spec`),

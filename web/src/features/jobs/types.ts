@@ -136,6 +136,9 @@ export type ExportFields = {
   /** In the addresses of the project's files (lib/api fileUrl); missing:
    *  accounts off, no finished video, or a server from before it. */
   download_token?: string;
+  /** The same, for the finished video's player (GET /watch); missing also
+   *  from a server whose player takes the account's token alone. */
+  watch_token?: string;
   /** The primary's frame: "9:16", "16:9" or "original". */
   output_aspect?: string | null;
   social_caption_edited?: string | null;

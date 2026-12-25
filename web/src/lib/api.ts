@@ -277,11 +277,11 @@ const dayOf = (token: string) => Number(token.split(".").at(-2));
 
 /**
  * The address of a finished video or a file to take away. People copy it, or
- * open it in another browser: `own` is the project's download_token (GET /jobs/{id}
- * and the rows), which opens this project's files and nothing else. Good
- * on its day and the next, like the media token, which stands in for one
- * that is older (GET /me renews it, also on a page left open for days) or
- * missing (a server from before it).
+ * open it in another browser: `own` is the project's own token (download_token
+ * in GET /jobs/{id} and the rows, for a player watch_token), which opens this
+ * project's files and nothing else. Good on its day and the next, like the
+ * media token, which stands in for one that is older (GET /me renews it, also
+ * on a page left open for days) or missing (a server from before it).
  */
 export function fileUrl(
   jobId: string,

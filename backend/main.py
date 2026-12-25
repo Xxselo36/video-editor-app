@@ -9755,6 +9755,11 @@ def _job_out(job: Job | None, user: User | None) -> dict[str, Any]:
     out.update(_export_fields(job, user))
     out.update(_preview_fields(job))
     _add_download_tokens([out], user)
+    if "download_token" in out:
+        # For the player's address (/watch), said apart: while a release is
+        # on its way the website may be newer than the server, and one from
+        # before this says nothing, and takes the account's token there.
+        out["watch_token"] = out["download_token"]
     return out
 
 

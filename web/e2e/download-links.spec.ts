@@ -53,6 +53,20 @@ test("the player's address and the downloads' open the files of their project on
   for (const href of shown) await opensItsFileOnly(new URL(href), other.id);
 });
 
+test("with a server from before that the player's address has the account's token", TAG, async ({ page, stub }) => {
+  // (While a release is on its way the website may be newer.)
+  const user = await signedIn(page);
+  const job = await stub.seed("done", { owner: user.id });
+  await page.route(`${API}/jobs/${job.id}`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), watch_token: undefined } });
+  });
+  await page.goto(`/app/p/${job.id}`);
+  const player = await addressOf(page.getByTestId("preview-video"));
+  const me = await (await stub.api.get("/me", { headers: { "X-Test-User": user.header } })).json();
+  expect(player.searchParams.get("t")).toBe(me.media_token);
+});
+
 test("on a phone the file for the share sheet comes from such an address", TAG, async ({ page, stub }, info) => {
   test.skip(info.project.name === "desktop", "phones only");
   const user = await signedIn(page);

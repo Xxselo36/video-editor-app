@@ -29,7 +29,7 @@ export function VideoModal({
     if (!AUTH_ENABLED) return;
     let live = true;
     void fetchFullJob(jobId).then((job) => {
-      if (live) setOwn(typeof job?.download_token === "string" ? job.download_token : null);
+      if (live) setOwn(typeof job?.watch_token === "string" ? job.watch_token : null);
     });
     return () => {
       live = false;

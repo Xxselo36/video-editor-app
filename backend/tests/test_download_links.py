@@ -354,6 +354,10 @@ def test_who_gets_it(client, bearer, finished, monkeypatch):
     assert given(bearer("user_a")) == [{job.id: t, fresh.id: None}] * 3
     assert given({"X-Admin-Token": "admin-token"}) == [
         {job.id: None, fresh.id: None}] * 3
+    # The page's player has it from the project alone, and is told so: a
+    # server from before this takes the account's there.
+    assert [client.get(f"/jobs/{i}", headers=bearer("user_a")).json().get(
+        "watch_token") for i in (job.id, fresh.id)] == [t, None]
     # The same all day: an unchanged answer stays an empty 304.
     first = client.get(status, headers=bearer("user_a"))
     again = client.get(status, headers={
@@ -363,6 +367,7 @@ def test_who_gets_it(client, bearer, finished, monkeypatch):
 
 def test_without_accounts_there_is_none(client, no_r2, tmp_path):
     job = _local_job(tmp_path)
-    assert "download_token" not in client.get(f"/jobs/{job.id}").json()
+    assert not {"download_token", "watch_token"} & set(
+        client.get(f"/jobs/{job.id}").json())
     [row] = client.get(f"/jobs/status?ids={job.id}").json()["jobs"]
     assert "download_token" not in row
