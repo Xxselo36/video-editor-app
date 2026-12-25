@@ -101,6 +101,7 @@ export const deApp: Partial<Record<AppKey, string>> = {
   "app.errors.fileTooLargeMax":
     "Diese Datei ist größer als {max}\u00a0GB. Kürze das Video oder exportiere es kleiner.",
   "app.errors.pictureTooLarge": "Die Auflösung dieses Videos ist zu hoch. 8K geht bis 30\u00a0fps, 4K bis 120\u00a0fps. Exportiere es kleiner, zum Beispiel in 4K.",
+  "app.errors.tooManyFrames": "Dieses Video hat für seine Auflösung zu viele Bilder pro Sekunde. Exportiere es mit höchstens {fps}\u00a0fps oder in einer kleineren Auflösung.",
   "app.errors.videoTooLong": "Dieses Video ist {length}\u00a0Min. lang. Bis {light}\u00a0Min. gehen nur in 1080p mit 30\u00a0fps, sonst bis\u00a0{max}. Kürze es oder teil es auf.",
   "app.errors.videoTooLongLight": "Dieses Video ist {length}\u00a0Min. lang. Es gehen bis zu\u00a0{max}. Kürze es oder teil es auf.",
   "app.errors.videoTooLongMax":

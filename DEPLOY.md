@@ -1898,7 +1898,9 @@ des Plans. Das gilt nur für Analysen auf Railway selbst: mit
   `picture_too_large`: schon beim Start des Uploads, wenn der Browser es
   in der Datei gelesen hat (`limits.picture` in `GET /config`), sonst bei
   `POST /jobs`; die Analyse sieht an ihrer eigenen Kopie noch einmal nach,
-  vor der Abbuchung. Der Header-Probe auf Railway hat höchstens 800 MB
+  vor der Abbuchung. Ist ein einzelnes Bild klein genug und nur die Bildrate
+  zu hoch, steht in der Antwort auch `max_fps`, die höchste übliche Bildrate,
+  die in dieser Größe geht, und der Text nennt sie. Der Header-Probe auf Railway hat höchstens 800 MB
   Speicher; braucht eine Datei mehr, endet nur er, und die Analyse
   entscheidet. Leere Dateien
   (0 Byte) bekommen 400 `empty_file` (vorher 413 `file_too_large`). Eine

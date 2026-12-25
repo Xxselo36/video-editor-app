@@ -101,6 +101,7 @@ export const frApp: Partial<Record<AppKey, string>> = {
   "app.errors.fileTooLargeMax":
     "Ce fichier dépasse {max}\u00a0Go. Rogne la vidéo ou exporte-la en plus petit.",
   "app.errors.pictureTooLarge": "La résolution de cette vidéo est trop élevée. La 8K passe jusqu’à 30\u00a0i/\u2060s, la 4K jusqu’à 120\u00a0i/\u2060s. Exporte-la en plus petit, par exemple en 4K.",
+  "app.errors.tooManyFrames": "Cette vidéo a trop d’images par seconde pour sa résolution. Exporte-la à {fps}\u00a0i/\u2060s au maximum ou dans une résolution plus basse.",
   "app.errors.videoTooLong": "Cette vidéo dure {length}\u00a0min. Jusqu’à {light}\u00a0min, c’est possible seulement en 1080p à 30\u00a0i/\u2060s, sinon jusqu’à\u00a0{max}. Raccourcis-la ou découpe-la.",
   "app.errors.videoTooLongLight": "Cette vidéo dure {length}\u00a0min. La limite est de\u00a0{max}. Raccourcis-la ou découpe-la.",
   "app.errors.videoTooLongMax":

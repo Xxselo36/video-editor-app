@@ -313,11 +313,12 @@ def _video_too_long(light: bool = False) -> ApiRefusal:
 
 def _picture_too_large(picture: length_cap.Picture | None) -> ApiRefusal | None:
     """413 picture_too_large for more pixels than are taken, a frame or a
-    second (backend/length_cap.py Picture.too_large); None for any other
-    picture, also an unknown one."""
+    second (backend/length_cap.py Picture.too_large; + max_fps where only
+    the frame rate is too high); None for any other picture, also an
+    unknown one."""
     if picture is None or not picture.too_large:
         return None
-    return ApiRefusal(413, "picture_too_large")
+    return ApiRefusal(413, "picture_too_large", **picture.too_large_params)
 
 
 def _cap_settings(settings: dict) -> dict:
@@ -3451,7 +3452,8 @@ def _length_gate(job: Job, input_path: str,
     if measure or undecided:
         picture = _picture(_probe_streams(input_path))
         if picture is not None and picture.too_large:
-            raise AnalysisRefused("picture_too_large")
+            raise AnalysisRefused("picture_too_large",
+                                  **picture.too_large_params)
         if undecided and length_cap.is_light(picture):
             settings[length_cap.LIGHT_KEY] = True
     light = length_cap.job_is_light(settings)

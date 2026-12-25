@@ -13,7 +13,8 @@ from types import SimpleNamespace
 import pytest
 
 import backend.main as M
-from backend import accounts, length_cap, modal_analyze, pipeline, storage
+from backend import (accounts, errors, length_cap, modal_analyze, pipeline,
+                     storage)
 from backend import worker as task_worker
 from backend.jobs import store
 from conftest import add_sub
@@ -23,6 +24,12 @@ from test_length_cap import (  # noqa: F401 (fixtures)
 FF = pipeline.get_ffmpeg_path()
 REFUSED = {"detail": "picture_too_large", "code": "picture_too_large",
            "params": {}}
+
+
+def _too_fast(max_fps: int) -> dict:
+    """The answer where one frame is small enough: the rate that goes."""
+    return {"detail": "picture_too_large", "max_fps": max_fps,
+            "code": "picture_too_large", "params": {"max_fps": max_fps}}
 
 
 # ── the rule ─────────────────────────────────────────────────────────
@@ -51,6 +58,39 @@ def test_more_is_too_large(w, h, fps):
     rate = f"{fps}/1"
     assert length_cap.picture_of([_video(w, h, rate, rate)]).too_large is True
     assert length_cap.picture_from(w, h, fps).too_large is True
+
+
+@pytest.mark.parametrize("w,h,fps,goes", [
+    (1920, 1080, 960, 240), (1080, 1920, 960, 240), (2560, 1440, 480, 240),
+    (3840, 2160, 240, 120), (4096, 2160, 240, 120), (5312, 2988, 120, 60),
+    (6016, 3384, 120, 60), (7680, 4320, 60, 30), (8192, 4320, 59.94, 30),
+    # one frame is too large already: no rate helps
+    (8192, 8192, 1, None), (12288, 6480, 60, None),
+])
+def test_too_many_frames_name_the_rate_that_goes(w, h, fps, goes):
+    rate = f"{round(fps * 1001)}/1001"
+    for picture in (length_cap.picture_of([_video(w, h, rate, rate), AUDIO]),
+                    length_cap.picture_from(w, h, fps)):
+        assert picture.too_large is True
+        assert picture.too_large_params == ({"max_fps": goes} if goes else {})
+    if goes:
+        assert length_cap.picture_from(w, h, goes).too_large is False
+
+
+def test_the_words_name_what_is_too_high():
+    """The English text of a job's error (clients from before the codes)."""
+    size = errors.job_error("picture_too_large")
+    assert size["message"] == errors.public_text("picture_too_large") == (
+        "The video's resolution is too high. "
+        "Please export it smaller, for example in 4K.")
+    rate = errors.job_error("picture_too_large", max_fps=240)
+    assert rate == {"error_code": "picture_too_large",
+                    "error_params": {"max_fps": 240},
+                    "message": errors.public_text("picture_too_large",
+                                                  {"max_fps": 240})}
+    assert rate["message"] == (
+        "The video has too many frames per second for its size. Please "
+        "export it with at most 240 fps or in a lower resolution.")
 
 
 @pytest.mark.parametrize("streams", [
@@ -169,33 +209,39 @@ def test_the_normalize_says_it_when_the_probe_cannot(tmp_path, monkeypatch):
 # ── at the upload's start, by what the browser read ──────────────────
 
 
-@pytest.mark.parametrize("reading,ok", [
-    ({"width": 4320, "height": 7680, "fps": 30}, True),
-    ({"width": 2160, "height": 3840, "fps": 119.88}, True),
-    ({"width": 4320, "height": 7680, "fps": 59.94}, False),
-    ({"width": 8192, "height": 8192, "fps": 30}, False),
-    ({"width": 8192, "height": 8192}, False),       # the size is enough
+@pytest.mark.parametrize("reading,refused", [
+    ({"width": 4320, "height": 7680, "fps": 30}, None),
+    ({"width": 2160, "height": 3840, "fps": 119.88}, None),
+    ({"width": 4320, "height": 7680, "fps": 59.94}, _too_fast(30)),
+    ({"width": 1920, "height": 1080, "fps": 960}, _too_fast(240)),
+    ({"width": 8192, "height": 8192, "fps": 30}, REFUSED),
+    ({"width": 8192, "height": 8192}, REFUSED),     # the size is enough
 ])
-def test_the_start_of_an_upload(client, start_route, reading, ok):  # noqa: F811
+def test_the_start_of_an_upload(client, start_route, reading,  # noqa: F811
+                                refused):
     r = _start(client, start_route, 60, **reading)
-    assert r.status_code == (200 if ok else 413), r.text
-    if not ok:
-        assert r.json() == REFUSED
+    assert r.status_code == (413 if refused else 200), r.text
+    if refused:
+        assert r.json() == refused
 
 
 # ── POST /jobs ───────────────────────────────────────────────────────
 
 LARGE = length_cap.picture_from(8192, 8192, 30)
+FAST = length_cap.picture_from(1920, 1080, 960)
 
 
+@pytest.mark.parametrize("picture,answer", [(LARGE, REFUSED),
+                                            (FAST, _too_fast(240))])
 def test_an_upload_in_r2_goes_before_the_charge(client, enforce, bearer, r2,
-                                                upload):  # noqa: F811
+                                                upload, picture,  # noqa: F811
+                                                answer):
     from test_length_cap import KEY
     from test_no_audio_refused_before_charge import _usage_rows
     add_sub(plan="pro")
-    upload.seconds, upload.picture = 60.0, LARGE
+    upload.seconds, upload.picture = 60.0, picture
     r = _post(client, key=KEY, headers=bearer())
-    assert (r.status_code, r.json()) == (413, REFUSED)
+    assert (r.status_code, r.json()) == (413, answer)
     assert storage.head(KEY) is None                # retrying can't help
     assert store.list_all() == [] and _usage_rows() == []
 
@@ -217,21 +263,25 @@ def test_the_web_app_knows_the_limits(client):
 # ── the analysis, on its own copy ────────────────────────────────────
 
 
-def test_both_length_gates_refuse_before_the_charge(monkeypatch):
+@pytest.mark.parametrize("w,h,fps,params", [
+    (8192, 8192, 30, {}), (1920, 1080, 960, {"max_fps": 240})])
+def test_both_length_gates_refuse_before_the_charge(monkeypatch, w, h, fps,
+                                                    params):
     """The WP1 gate, the queue worker's on a local copy, and on what the
     Modal container measured."""
+    picture = length_cap.picture_from(w, h, fps)
     job = store.create(None, {"_measure_length": True, "_charge": "enforce"},
                        source_key=ANON_KEY, owner_id="user_a")
     monkeypatch.setattr(accounts, "charge", lambda *a, **kw: pytest.fail(
         "charged"))
     monkeypatch.setattr(M, "_probe_duration", lambda p: 60.0)
     monkeypatch.setattr(M, "_probe_streams", lambda p: M._Streams(
-        (True, True), picture=LARGE))
+        (True, True), picture=picture))
     real_get = task_worker._get
     monkeypatch.setattr(task_worker, "_get", lambda name: (
-        {"probe_duration": lambda p: 60.0, "probe_picture": lambda p: LARGE}
+        {"probe_duration": lambda p: 60.0, "probe_picture": lambda p: picture}
         .get(name) or real_get(name)))
-    streams = [_video(8192, 8192, "30/1", "30/1"), AUDIO]
+    streams = [_video(w, h, f"{fps}/1", f"{fps}/1"), AUDIO]
     for gate in (lambda: M._length_gate(job, "in.mov", lambda *a: None),
                  lambda: task_worker._length_gate(None, job, "in.mov",
                                                   lambda *a: None),
@@ -240,7 +290,7 @@ def test_both_length_gates_refuse_before_the_charge(monkeypatch):
         with pytest.raises((M.AnalysisRefused, task_worker.AnalysisRefused)
                            ) as e:
             gate()
-        assert (e.value.code, e.value.params) == ("picture_too_large", {})
+        assert (e.value.code, e.value.params) == ("picture_too_large", params)
 
 
 def test_the_container_hands_over_the_size(tmp_path):

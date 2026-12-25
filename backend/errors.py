@@ -54,7 +54,8 @@ JOB_ERRORS: dict[str, str] = {
     "file_too_large": "The file is larger than {max_gb} GB. "
                       "Please export it smaller.",
     # More pixels than are taken (backend/length_cap.py MAX_PIXELS): 8K
-    # goes at 30 frames a second, 4K at 120.
+    # goes at 30 frames a second, 4K at 120. With params.max_fps only the
+    # frame rate is too high: _TOO_MANY_FRAMES.
     "picture_too_large": "The video's resolution is too high. "
                          "Please export it smaller, for example in 4K.",
     # A file of 0 bytes (multipart init / presign, POST /jobs).
@@ -124,6 +125,10 @@ JOB_ERRORS: dict[str, str] = {
                      "Please wait for it.",
     "auth_required": "Please sign in again.",
 }
+
+_TOO_MANY_FRAMES = ("The video has too many frames per second for its size. "
+                    "Please export it with at most {max_fps} fps or in a "
+                    "lower resolution.")
 
 # Non-fatal notes on a job that still works (job.format_warning, UX6;
 # per-script caption support, UT5).
@@ -571,9 +576,8 @@ def job_error(code: str | None, **params: Any) -> dict[str, Any]:
     """The client-facing fields of a failed job: error_code, error_params
     and the catalogue's English `message` for it ("Processing failed."
     without a known code) — never the raw text, which goes to `error`."""
-    tmpl = JOB_ERRORS.get(code or "", JOB_ERRORS["processing_failed"])
     return {"error_code": code, "error_params": dict(params),
-            "message": _fill(tmpl, params)}
+            "message": public_text(code, params)}
 
 
 def no_error() -> dict[str, Any]:
@@ -584,8 +588,11 @@ def no_error() -> dict[str, Any]:
 def public_text(code: str | None, params: Mapping[str, Any] | None = None) -> str:
     """The catalogue's English text of a failure ("Processing failed."
     without a known code)."""
+    params = params or {}
     tmpl = JOB_ERRORS.get(code or "", JOB_ERRORS["processing_failed"])
-    return _fill(tmpl, params or {})
+    if code == "picture_too_large" and params.get("max_fps"):
+        tmpl = _TOO_MANY_FRAMES
+    return _fill(tmpl, params)
 
 
 def public_error(error: str | None, code: str | None,

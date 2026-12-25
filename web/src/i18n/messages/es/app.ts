@@ -101,6 +101,7 @@ export const esApp: Partial<Record<AppKey, string>> = {
   "app.errors.fileTooLargeMax":
     "Este archivo pesa más de {max}\u00a0GB. Recorta el video o expórtalo en un tamaño menor.",
   "app.errors.pictureTooLarge": "La resolución de este video es demasiado alta. 8K funciona hasta 30\u00a0fps y 4K hasta 120\u00a0fps. Expórtalo más pequeño, por ejemplo en 4K.",
+  "app.errors.tooManyFrames": "Este video tiene demasiados fotogramas por segundo para su resolución. Expórtalo con un máximo de {fps}\u00a0fps o en una resolución más baja.",
   "app.errors.videoTooLong": "Este video dura {length}\u00a0min. Hasta {light}\u00a0min solo se puede en 1080p a 30\u00a0fps; si no, hasta\u00a0{max}. Acórtalo o divídelo.",
   "app.errors.videoTooLongLight": "Este video dura {length}\u00a0min. El límite es de\u00a0{max}. Acórtalo o divídelo.",
   "app.errors.videoTooLongMax":

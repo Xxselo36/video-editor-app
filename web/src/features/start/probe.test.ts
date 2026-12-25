@@ -129,7 +129,8 @@ describe("probeVideo", () => {
       return precheckUpload(f, await probeVideo(f, 60), null, false);
     };
     expect(await at(7680, 4320, 30)).toBeNull();
-    expect(await at(7680, 4320, 60)).toEqual({ code: "picture_too_large", params: {} });
+    expect(await at(8192, 8192, 30)).toEqual({ code: "picture_too_large", params: {} });
+    expect(await at(7680, 4320, 60)).toEqual({ code: "picture_too_large", params: { max_fps: 30 } });
   });
 
   it("a file that isn't MP4 / MOV (WebM): the element's length, no picture", async () => {
