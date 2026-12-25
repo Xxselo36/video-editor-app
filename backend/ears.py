@@ -147,9 +147,9 @@ def transcribe(audio_path: str, initial_prompt: str | None = None,
     except Exception as e:
         print(f"[ears] ours failed: {errors.failure_summary(e)} — Groq "
               "steps in", flush=True)
+    costs.record_ears_failed()
     if listener.reserve is not None:
         listener.reserve()
-    costs.record_ears_failed()
     result = whisper_groq.transcribe_via_groq_multilang(
         audio_path, initial_prompt=initial_prompt,
         initial_prompt_en=initial_prompt_en)

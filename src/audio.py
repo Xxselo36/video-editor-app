@@ -571,7 +571,7 @@ class AudioAnalyzer:
             transcribe = None
         if transcribe is not None:
             try:
-                self._report("Transkribiere Audio mit Whisper (Groq)...")
+                self._report("Transkribiere Audio mit Whisper...")
                 groq_result = transcribe(
                     audio_path,
                     initial_prompt=groq_prompt,
@@ -581,7 +581,7 @@ class AudioAnalyzer:
                 groq_result = None
                 groq_error = e
             if groq_result is not None:
-                print(f"[whisper] Groq returned "
+                print(f"[whisper] got "
                       f"{len(groq_result.get('segments', []))} segments, "
                       f"language={groq_result.get('language')}", flush=True)
                 self._transcription = groq_result

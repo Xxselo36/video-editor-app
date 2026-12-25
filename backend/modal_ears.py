@@ -189,10 +189,11 @@ def listen(model: Any, flac: bytes, language: str | None,
         # few words in another one.
         language_detection_segments=5, language_detection_threshold=1.0)
     found = list(found)
-    words = word_times.settle(
-        [{"word": w.word, "start": float(w.start), "end": float(w.end),
-          "probability": float(w.probability)}
-         for s in found for w in s.words or []], audio)
+    words = [{"word": w.word, "start": float(w.start), "end": float(w.end),
+              "probability": float(w.probability)}
+             for s in found for w in s.words or []]
+    if words:
+        words = word_times.settle(words, audio)
     segments, at = [], 0
     for s in found:
         n = len(s.words or [])

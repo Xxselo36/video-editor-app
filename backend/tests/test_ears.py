@@ -415,6 +415,9 @@ def test_groq_steps_in_for_a_passage_while_it_has_enough(client, own, groq,
     groq.answer = whisper_groq.GroqTranscriptionError("down")
     _groq_left(80)
     assert _span(client, _review_job().id).status_code == 502
+    # each of ours that failed is told, whatever came of it
+    assert [e["data"] for e in store.events(0, kinds=("ears_failed",))
+            ] == [{"stage": "span"}] * 3
 
 
 def test_so_many_passages_at_once(client, own, groq, passages):
@@ -577,6 +580,9 @@ def test_a_word_lost_on_the_way_is_a_failure(service):
     service.times.settle = lambda words, audio: words[:1]
     with pytest.raises(RuntimeError):
         service.hear(_flac())
+    service.found = []              # (nothing said: nothing to settle)
+    service.times.settle = None
+    assert service.hear(_flac())["segments"] == []
 
 
 def test_a_machines_calls_pay_for_all_of_it(service, monkeypatch):

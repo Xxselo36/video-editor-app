@@ -177,7 +177,7 @@ def record_ears(seconds: float, gpu: str = "A10") -> None:
 
 
 def record_ears_failed() -> None:
-    """Our own speech recognition failed, Groq has to do it."""
+    """Our own speech recognition failed, Groq is asked."""
     record_event(_EARS_FAILED)
 
 
