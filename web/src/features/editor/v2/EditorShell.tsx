@@ -120,6 +120,7 @@ const selWords = (st: DocState) => st.present.words;
 const selCanUndo = (st: DocState) => st.past.length > 0;
 const selStyleOverrides = (st: DocState) => st.present.style?.overrides ?? null;
 const selCanRedo = (st: DocState) => st.future.length > 0;
+const selCaptionsOn = (st: DocState) => (st.present.style?.presetId ?? "none") !== "none";
 const NO_DOC_STATE = (): boolean => false;
 const NO_OVERRIDES = (): null => null;
 /** Read while the doc loads (hooks can't be skipped). */
@@ -265,6 +266,7 @@ export function EditorShell(props: EditorShellProps & { phone: boolean; onSheetC
   // UT5: rows whose caption has its own size / position get a dot in the Text tab
   const styleOverrides = useDocStore(docStore ?? EMPTY_STORE, docStore ? selStyleOverrides : NO_OVERRIDES);
   const adjusted = useMemo(() => adjustedWordIds(styleOverrides), [styleOverrides]);
+  const captionsOn = useDocStore(docStore ?? EMPTY_STORE, docStore ? selCaptionsOn : NO_DOC_STATE);
   const history: TimelineHistory = {
     ...tlHistory,
     commit: (next, coalesce) => {
@@ -1004,6 +1006,7 @@ export function EditorShell(props: EditorShellProps & { phone: boolean; onSheetC
           reexport={Boolean(props.reedit)}
           cantShow={cantShow}
           onShowWord={showUnshown}
+          noText={captionsOn && spanFill.spans.length > 0}
         />
       )}
     </PlayheadContext.Provider>

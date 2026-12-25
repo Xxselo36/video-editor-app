@@ -869,10 +869,12 @@ export function reorderBreaks(segs: readonly EditorSeg[]): number[] {
 
 export type Chip = {
   /** span: footage brought back without words, its text on the way
-   *  (busy) or failed (a retry); v2/useSpanFill.ts, not textMarks. */
+   *  (busy), failed (a retry) or not to be had for hours (later);
+   *  v2/useSpanFill.ts, not textMarks. */
   kind: "pause" | "take" | "span";
-  /** span chips: the request's state and key. */
-  span?: { state: "busy" | "failed"; key: string };
+  /** span chips: the request's state and key, and until when there is no
+   *  text (later, where the server says). */
+  span?: { state: "busy" | "failed" | "later"; key: string; until?: string | number | null };
   /** The reason (a take chip: voice_cmd / bad_take; a pause chip: the main one). */
   reason: PieceKind;
   /** Removed seconds it stands for. */

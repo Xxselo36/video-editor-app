@@ -11,7 +11,8 @@
  *      fullscreen; after /app?job=… it goes where the user came from.
  *   4. Footage brought back without words gets its text (POST
  *      /jobs/{id}/transcribe-span, faked by the stub: seed option span):
- *      "Adding text…", then the words; a failure leaves a retry chip.
+ *      "Adding text…", then the words; a failure leaves a retry chip,
+ *      hours without text one that says so and asks again by itself.
  * Desktop and pixel7; a v2 build (NEXT_PUBLIC_EDITOR_V2 unset or 1; E2E_EDITOR_V2=1).
  */
 import { devices, type Page } from "@playwright/test";
@@ -48,6 +49,12 @@ async function openLive(page: Page, jobId: string) {
 async function openText(page: Page) {
   if ((await isPhone(page)) && !(await page.getByTestId("ed-sheet-text").isVisible())) await page.getByTestId("ed-tab-text").click();
   await expect(page.getByTestId("ed-word").first()).toBeVisible({ timeout: 30_000 });
+}
+
+async function closeText(page: Page) {
+  if (!(await isPhone(page))) return;
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("ed-sheet-text")).toBeHidden();
 }
 
 test.describe("editor v2: save the caption style as default", TAG, () => {
@@ -223,5 +230,68 @@ test.describe("editor v2: text for footage brought back", TAG, () => {
     await retry.click();
     await expect(page.getByTestId("ed-word").filter({ hasText: /^second$/ })).toHaveCount(1, SAVED);
     await expect(retry).toHaveCount(0);
+  });
+
+  /** The server has no text for this video for `wait` seconds: its answer to the first `times` requests. */
+  async function noText(page: Page, jobId: string, times: number, status: number, wait: number, json: object) {
+    const asked = { n: 0 };
+    const headers = { "access-control-allow-origin": "*", "access-control-expose-headers": "Retry-After", "retry-after": String(wait) };
+    await page.route(`**/jobs/${jobId}/transcribe-span`, (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      return ++asked.n <= times ? route.fulfill({ status, headers, json }) : route.fallback();
+    });
+    return asked;
+  }
+
+  test("no text for hours: the chip says so, a tap asks at once, and it comes by itself when the time is over", async ({ page, stub, context }) => {
+    const job = await stub.seed("review_speech", { span: { text: "back again" } });
+    const asked = await noText(page, job.id, 2, 503, 2 * 3600, { detail: "transcription_unavailable" });
+    await page.clock.install();
+    await openEditor(page, `/app/edit/${job.id}`);
+    await openText(page);
+    await pauseChip(page).click();
+    const later = page.getByTestId("ed-span-later");
+    await expect(later).toHaveText("No text right now · Trying again later");
+    await later.click();
+    await expect.poll(() => asked.n).toBe(2);
+    await expect(later).toBeVisible();
+
+    // what an export has there now
+    await closeText(page);
+    await page.getByTestId("ed-export").click();
+    await expect(page.getByTestId("export-no-text")).toHaveText("Parts that have no text yet get no captions.");
+    await expect(page.getByTestId("export-confirm")).toBeEnabled();
+    await page.getByTestId("export-cancel").click();
+    await openText(page);
+
+    await page.clock.fastForward(3600_000);
+    await page.clock.runFor(1000);
+    expect(asked.n).toBe(2);
+    // the laptop slept, its network comes a moment later
+    await context.setOffline(true);
+    await page.clock.fastForward(3600_000);
+    await page.clock.runFor(1000);
+    await expect(page.getByTestId("ed-span-busy")).toBeVisible();
+    expect(asked.n).toBe(2);
+    await context.setOffline(false);
+    await page.clock.runFor(5000);
+    for (const t of ["back", "again"]) await expect(page.getByTestId("ed-word").filter({ hasText: new RegExp(`^${t}$`) })).toHaveCount(1, SAVED);
+    await expect(later).toHaveCount(0);
+    expect(asked.n).toBe(3);
+  });
+
+  test("the account had its share of the day: the chip says until when", async ({ page, stub }) => {
+    const job = await stub.seed("review_speech", { span: { text: "back again" } });
+    const at = new Date(Date.now() + 26 * 3600_000);
+    await noText(page, job.id, 1, 429, 26 * 3600, { detail: "usage_limit", scope: "day", resets_at: at.toISOString() });
+    await openEditor(page, `/app/edit/${job.id}`);
+    await openText(page);
+    await pauseChip(page).click();
+    const later = page.getByTestId("ed-span-later");
+    await expect(later).toHaveText(/^No text until [A-Z][a-z]{2}\s\d{1,2},\s\d{1,2}:\d\d\s[AP]M$/);
+    await expect(later).toContainText(String(at.getDate()));
+    await later.click();
+    await expect(page.getByTestId("ed-word").filter({ hasText: /^again$/ })).toHaveCount(1, SAVED);
+    await expect(later).toHaveCount(0);
   });
 });

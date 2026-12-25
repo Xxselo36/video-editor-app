@@ -96,7 +96,7 @@ export type TranscriptEditorProps = {
   reveal?: { id: string; n: number } | null;
   /** The reveal was carried out (the shell clears it: a later mount must not repeat it). */
   onRevealed?: () => void;
-  /** Backlog #20: spans whose text is on the way, or failed (useSpanFill). */
+  /** Backlog #20: spans whose text is on the way, failed or comes later (useSpanFill). */
   spans?: readonly SpanMark[];
   onSpanRetry?: (key: string) => void;
 };
@@ -166,7 +166,7 @@ export function TranscriptEditor(p: TranscriptEditorProps) {
         len: m.end - m.start,
         ranges: [{ start: m.start, end: m.end }],
         start: m.start,
-        span: { state: m.state, key: m.key },
+        span: { state: m.state, key: m.key, until: m.until },
       };
       chips.set(lo, [...(chips.get(lo) ?? []), chip]);
     }
@@ -192,7 +192,7 @@ export function TranscriptEditor(p: TranscriptEditorProps) {
       const cs = marks.chips.get(i);
       if (!cs) continue;
       chips.set(i, cs);
-      sig += `|${i}:${cs.map((x) => `${x.kind}${x.reason}${x.span?.state ?? ""}${x.ranges.map((q) => `${q.start},${q.end}`).join(";")}`).join("/")}`;
+      sig += `|${i}:${cs.map((x) => `${x.kind}${x.reason}${x.span?.state ?? ""}${x.span?.until ?? ""}${x.ranges.map((q) => `${q.start},${q.end}`).join(";")}`).join("/")}`;
     }
     const old = c.rows.get(ri);
     if (old && old.sig === sig) return old.m;
@@ -547,9 +547,9 @@ export function TranscriptEditor(p: TranscriptEditorProps) {
     if (chipEl) {
       const [at, k] = (chipEl.dataset.chip ?? "").split(":").map(Number);
       const chip = marks.chips.get(at)?.[k];
-      // backlog #20: a failed span's chip asks again; a busy one does nothing
+      // backlog #20: a span's chip asks again; a busy one does nothing
       if (chip?.kind === "span") {
-        if (chip.span?.state === "failed") p.onSpanRetry?.(chip.span.key);
+        if (chip.span && chip.span.state !== "busy") p.onSpanRetry?.(chip.span.key);
       } else if (chip) restoreChip(chip);
       return;
     }
