@@ -991,7 +991,7 @@ def main() -> None:  # noqa: C901 - one wiring function, read top to bottom
     from backend import span_transcribe
     span_fails: dict[str, int] = {}
 
-    def fake_span(source: str, span: dict, language, duration):
+    def fake_span(source: str, span: dict, language, duration, listener=None):
         m = _re.search(r"jobs/([0-9a-f]{12})/", source)
         job_id = m.group(1) if m else ""
         opt = cfg(job_id).get("span") or {}
