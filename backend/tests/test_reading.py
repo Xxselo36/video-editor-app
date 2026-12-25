@@ -212,6 +212,32 @@ def written(monkeypatch):
     return on_the_loop
 
 
+UPLOAD = "uploads/a.mp4"
+
+
+@pytest.fixture
+def uploaded(monkeypatch):
+    """The projects of this test were made of the upload UPLOAD."""
+    real = store.create
+    monkeypatch.setattr(store, "create", lambda *a, **kw: real(
+        *a, **{**kw, "idempotency_key": UPLOAD}))
+
+
+def test_an_upload_sent_again_gets_its_project_without_the_words(
+        client, uploaded, reads, written):
+    """The browser asks again when an answer got lost; by then the project
+    may be a long one."""
+    job_id = _in_review()
+    reads.clear()
+    r = client.post("/jobs", data={"storage_key": UPLOAD})
+    assert r.status_code == 200, r.text
+    assert (reads, written) == ([set()], [False])
+    assert r.content == json.dumps(
+        {"job_id": job_id, **store.get(job_id).to_dict()},
+        ensure_ascii=False, separators=(",", ":")).encode()
+    assert store.find_by_key("uploads/b.mp4") is None
+
+
 @pytest.mark.parametrize("what", [
     "", "/doc", "/subtitles", "list", "title", "timeline",
     "timeline, an editor from before", "commands", "preview", "reopen"])

@@ -5139,7 +5139,7 @@ async def multipart_abort(payload: dict,
         await busy.wait()
     guard = _CREATING_KEYS[key] = asyncio.Event()
     try:
-        await run_in_threadpool(_drop_unclaimed_upload, t)
+        await run_in_threadpool(_drop_unclaimed_upload, t, user)
     except Exception as e:
         print(f"[upload] abort: completed upload not checked "
               f"({type(e).__name__})", flush=True)
@@ -5171,7 +5171,7 @@ async def multipart_job(payload: dict,
     key = t["k"]
     while (busy := _CREATING_KEYS.get(key)) is not None:
         await busy.wait()
-    job = await _settled(await run_in_threadpool(store.find_by_key, key))
+    job = await _settled(await run_in_threadpool(_made_of, key, user))
     if job is None or (job.owner_id or "") != _uid(user):
         raise ApiRefusal(404, "not_found")
     return {"id": job.id}
@@ -5191,12 +5191,12 @@ def _abort_multipart(t: dict) -> None:
         pass
 
 
-def _drop_unclaimed_upload(t: dict) -> None:
+def _drop_unclaimed_upload(t: dict, user: User | None) -> None:
     """Delete the completed upload of ticket `t` unless a job, or the
     claim of a POST /jobs (_claim_upload), holds its key."""
     from backend import storage
     size = _completed_size(t)
-    if size is None or store.find_by_key(t["k"]) is not None:
+    if size is None or _made_of(t["k"], user) is not None:
         return
     _storage_call("DeleteObject", storage.delete, t["k"])
     print(f"[upload] abort: deleted a completed upload no job holds "
@@ -5434,12 +5434,18 @@ async def create_job(
         raise
 
 
+def _created_answer(job: Job) -> JSONResponse:
+    """POST /jobs for an upload that is a project already: the first
+    answer, as the project is now."""
+    return JSONResponse({"job_id": job.id, **job.to_dict()})
+
+
 async def _create_job(file: UploadFile | None, settings: str,
                       storage_key: str | None, filename: str | None,
                       preset_id: str | None, preset_label: str | None,
                       duration: str | None, user: User | None,
                       ctx: dict[str, Any],
-                      request: Request | None = None) -> dict:
+                      request: Request | None = None) -> dict | Response:
     try:
         parsed = json.loads(settings)
     except json.JSONDecodeError:
@@ -5470,12 +5476,12 @@ async def _create_job(file: UploadFile | None, settings: str,
     try:
         # A request in another process may still be accepting it.
         existing = await _settled(
-            await run_in_threadpool(store.find_by_key, storage_key))
+            await run_in_threadpool(_made_of, storage_key, user))
         if existing is not None:
             if (user is not None and not user.is_service
                     and existing.owner_id not in (None, user.id)):
                 raise HTTPException(403, "storage_key not yours")
-            return {"job_id": existing.id, **existing.to_dict()}
+            return await run_in_threadpool(_created_answer, existing)
         return await _accept_upload(parsed, None, storage_key, filename,
                                     preset_id, preset_label, user,
                                     client_duration, ctx=ctx)
@@ -6602,6 +6608,16 @@ def get_owned_job(job_id: str, user: User | None,
     return auth.get_owned_job(
         job_id, user, without,
         lambda job: _count_read(user, job_id, job.read_bytes))
+
+
+def _made_of(key: str, user: User | None) -> Job | None:
+    """The project that the caller's upload `key` has become, counted as
+    get_owned_job. (Whose it is, the caller has to look.)"""
+    _may_read(user, key)
+    job = store.find_by_key(key, TRANSCRIPT)
+    if job is not None:
+        _count_read(user, key, job.read_bytes)
+    return job
 
 
 def _as_saved(job_id: str, user: User | None) -> Job:

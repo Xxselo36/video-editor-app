@@ -74,6 +74,24 @@ ASKED = {
 }
 
 
+def test_an_upload_sent_again_counts_as_well(client, auth_on, bearer,
+                                             monkeypatch, now):
+    """It is answered with its project; while its account has to wait, so
+    does the upload."""
+    monkeypatch.setenv("CLEO_READ_MB_PER_MIN", "12")
+    key = "uploads/user_a/a.mp4"
+    job_id = store.create(None, {}, owner_id="user_a",
+                          idempotency_key=key).id
+    codes = []
+    for _ in range(14):
+        r = client.post("/jobs", data={"storage_key": key},
+                        headers=bearer("user_a"))
+        codes.append(r.status_code)
+        assert r.status_code == 429 or r.json()["job_id"] == job_id
+    assert codes == sorted(codes) and codes.count(200) in range(9, 13)
+    assert int(r.headers["Retry-After"]) >= 1
+
+
 @pytest.mark.parametrize("what", ASKED)
 def test_whoever_has_read_his_share_waits_and_goes_on(
         client, auth_on, bearer, monkeypatch, now, what):

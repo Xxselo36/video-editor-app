@@ -1326,21 +1326,15 @@ class JobStore:
                 raise
         return job
 
-    def find_by_key(self, key: str) -> Job | None:
+    def find_by_key(self, key: str, without: Iterable[str] = ()
+                    ) -> Job | None:
         """The job created from upload `key` (see create), if it still
-        exists."""
+        exists; `without`: as get's."""
         with self._lock:
             row = self._conn.execute(
-                "SELECT j.data FROM job_keys k JOIN jobs j ON j.id = k.job_id "
-                "WHERE k.key = ?", (key,)
+                "SELECT job_id FROM job_keys WHERE key = ?", (key,)
             ).fetchone()
-        if row is None:
-            return None
-        try:
-            job = self._deserialize(row["data"])
-        except Exception:
-            return None
-        return self._with_position(job)
+        return self.get(row["job_id"], without) if row is not None else None
 
     def get(self, job_id: str, without: Iterable[str] = ()) -> Job | None:
         """The job; `without`: the fields, or parts of a field ("doc.words"),

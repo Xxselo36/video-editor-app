@@ -1082,17 +1082,13 @@ class PgJobStore:
                 # The other job was deleted in between: try again.
         raise DuplicateKey(None)
 
-    def find_by_key(self, key: str) -> Job | None:
+    def find_by_key(self, key: str, without: Iterable[str] = ()
+                    ) -> Job | None:
         with self._db.connection() as conn:
             row = conn.execute(
-                "SELECT id, data FROM jobs WHERE idempotency_key = %s",
+                "SELECT id FROM jobs WHERE idempotency_key = %s",
                 (_text(key),)).fetchone()
-        if row is None:
-            return None
-        try:
-            return self._with_position(load_job(row[1]))
-        except Exception:
-            return None
+        return self.get(row[0], without) if row is not None else None
 
     def get(self, job_id: str, without: Iterable[str] = ()) -> Job | None:
         """backend.jobs.JobStore.get: what is left out stays in the
