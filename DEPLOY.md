@@ -2282,7 +2282,10 @@ einmal.
 **Kosten:** 0,03 bis 0,035 Cent je Sekunde. Ein Video von 10 Minuten
 braucht 12 Sekunden, dazu etwa 10 zum Starten und 15 Leerlauf, wenn
 gerade kein anderes kommt: 0,5 bis 1,3 Cent (Groq: 1,9 Cent). Jeder
-Aufruf bucht Start und Leerlauf mit (`usd_ears`, `ears_s`).
+Aufruf bucht Start und Leerlauf mit (`usd_ears`, `ears_s`), die
+Tagesgrenze der Ausgaben zählt sie also mit. Mehr als rund 12 Dollar in
+der Stunde kann es nie werden: So viel kosten alle 10 Grafikkarten ohne
+Pause. Eine, die hängt, wird abgeschaltet, wenn Groq einspringt.
 
 **Modell oder Pakete ändern:** Modell mit Prüfsummen oben in
 `backend/modal_ears.py`; die Bibliotheken der Grafikkarte stehen in
