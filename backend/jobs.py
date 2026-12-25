@@ -361,8 +361,8 @@ class Job:
     source_size: list[int] | None = None
     video_size: list[int] | None = None
     # The analysis made the film's pixels square (HDV, a lens that squeezes:
-    # src/ffmpeg_utils.py pixel_shape). It may be wider than 16:9 for that
-    # and is offered in the qualities it had before (exports.export_qualities).
+    # src/ffmpeg_utils.py pixel_shape). Such a film can be wider than 16:9:
+    # its qualities go by the frame it fills (exports.export_qualities).
     made_square: bool = False
     # loudnorm measurement of the mezz audio {I, TP, LRA, thresh, offset}.
     audio_loudness: dict[str, Any] | None = None
