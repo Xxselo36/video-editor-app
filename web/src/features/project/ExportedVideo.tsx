@@ -11,7 +11,9 @@
  * line of how far it has played, and while it waits for data an arc
  * round the button with aria-busy on the frame — 10 s without any of
  * the file (a preview the server still builds) also says so in words.
- * PreviewVideo draws its captions into the same player.
+ * PreviewVideo draws its captions into the same player; the proxy it
+ * plays jumps over the cuts: how far it has played is then the edit's
+ * (`progress`).
  *
  * Full screen (the owner, 2026-11): a small round button in the frame's
  * top corner, there while it plays too (a mouse: on hover, as the play
@@ -24,9 +26,10 @@
  * still mouse hides the controls and the pointer after IDLE_MS.
  *
  * `held`: no file to play yet (a preview that doesn't show the stored
- * edit, PreviewVideo). "building": busy as above, play does nothing;
- * "failed": a note that it couldn't be made, at once. A file loaded
- * before goes off the frame.
+ * edit, a file that didn't load: PreviewVideo). "building": busy as
+ * above, play says the words at once (`onHeldPlay`); "failed": a note
+ * that it couldn't be made, at once. A file loaded before goes off the
+ * frame.
  */
 import { Maximize, Minimize, Pause, Play } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
@@ -107,11 +110,31 @@ export type PlayerProps = {
   note?: ReactNode;
   /** No file to play yet: "building" (busy), "failed" (it couldn't be made). */
   held?: "building" | "failed";
+  /** Play tapped while "building": it is wanted now. */
+  onHeldPlay?: () => void;
+  /** How far it has played (0..1); unset: as far as the file has. */
+  progress?: () => number;
+  /** The black over the picture that a clip's fades drive (EditPlayer). */
+  fadeRef?: RefObject<HTMLDivElement | null>;
   /** What the frame shows before a tap (data-still, for the tests): ExportedVideo. */
   still?: Still;
 };
 
-export function Player({ videoRef, playback, src, poster, wide, kind, overlay, note, held, still }: PlayerProps) {
+export function Player({
+  videoRef,
+  playback,
+  src,
+  poster,
+  wide,
+  kind,
+  overlay,
+  note,
+  held,
+  onHeldPlay,
+  progress,
+  fadeRef,
+  still,
+}: PlayerProps) {
   const t = useT();
   const fillRef = useRef<HTMLSpanElement>(null);
   const { playing, busy, empty } = playback;
@@ -142,15 +165,20 @@ export function Player({ videoRef, playback, src, poster, wide, kind, overlay, n
     if (!playing || !v || !fill) return;
     let raf = 0;
     const step = () => {
-      fill.style.transform = `scaleX(${progressOf(v.currentTime, v.duration)})`;
+      fill.style.transform = `scaleX(${progress?.() ?? progressOf(v.currentTime, v.duration)})`;
       raf = requestAnimationFrame(step);
     };
     step();
     return () => cancelAnimationFrame(raf);
-  }, [playing, videoRef]);
+  }, [playing, videoRef, progress]);
 
   const toggle = () => {
     const v = videoRef.current;
+    if (building) {
+      // Nothing to play yet: said at once.
+      setLate(true);
+      onHeldPlay?.();
+    }
     if (!v || held) return;
     if (!v.paused) {
       v.pause();
@@ -282,6 +310,7 @@ export function Player({ videoRef, playback, src, poster, wide, kind, overlay, n
             {overlay}
           </div>
         )}
+        {fadeRef && <div ref={fadeRef} className={s.fade} aria-hidden />}
         <button
           ref={playRef}
           type="button"

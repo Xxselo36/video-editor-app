@@ -1954,18 +1954,21 @@ def test_env_forwarding(monkeypatch):
     monkeypatch.setenv("CLEO_DISFLUENT_PROMPT", "0")
     monkeypatch.setenv("GROQ_API_KEY", "secret")
     env = modal_analyze.forward_env()
-    assert env == {"CLEO_DISFLUENT_PROMPT": "0",
-                   "CLEO_EARS": "groq"}                # never a key
+    assert env == {"CLEO_DISFLUENT_PROMPT": "0",     # never a key
+                   "CLEO_PROXY_VIDEO": "1", "CLEO_EARS": "groq"}
     monkeypatch.setenv("CLEO_SUSTAINED_VOWEL_CUTS", "1")
     modal_analyze.apply_env(env)                       # a warm container
     assert os.environ["CLEO_DISFLUENT_PROMPT"] == "0"
     assert "CLEO_SUSTAINED_VOWEL_CUTS" not in os.environ
-    # proxy playback (no first preview at analysis) comes with the call,
-    # and goes with the next one from an API without it
-    monkeypatch.setenv("CLEO_PROXY_VIDEO", "1")
-    assert modal_analyze.forward_env()["CLEO_PROXY_VIDEO"] == "1"
-    modal_analyze.apply_env(env)
-    assert "CLEO_PROXY_VIDEO" not in os.environ
+    # proxy playback (no first preview at analysis) always comes with the
+    # call; an API from before it was on by default says nothing: off
+    assert media.proxy_playback()
+    monkeypatch.setenv("CLEO_PROXY_VIDEO", "0")
+    assert modal_analyze.forward_env()["CLEO_PROXY_VIDEO"] == "0"
+    monkeypatch.delenv("CLEO_PROXY_VIDEO")
+    for silent in ({"CLEO_DISFLUENT_PROMPT": "0"}, {}, None):
+        modal_analyze.apply_env(silent)
+        assert not media.proxy_playback()
 
 
 def test_rebuilt_errors_classify_like_local_ones():

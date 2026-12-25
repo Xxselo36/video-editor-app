@@ -319,7 +319,7 @@ test.describe("the Vorschau", TAG, () => {
   });
 
   test("a preview the server still builds: busy at once, a note after 10 s, then it plays", async ({ page, stub }) => {
-    const job = await stub.seed("review_speech");
+    const job = await stub.seed("review_speech", { proxy: "off" });
     const preview = await holdRequests(page, `${API}/jobs/${job.id}/preview-video**`);
     await openVorschau(page, job.id);
     const frame = page.getByTestId("preview-frame");
@@ -464,12 +464,12 @@ test.describe("the Vorschau shows the edit as stored (back from Fine-tune)", TAG
     expect((await stub.job(job.id))!.edit_rev).toBe(rev);
   });
 
-  test("a fresh job without a preview (the editor plays the proxy): asked for, nothing played until it is built", async ({
+  test("a fresh job without a preview, its proxy too fast to play (a 60 fps project from before): asked for, nothing played until it is built", async ({
     page,
     stub,
   }) => {
     // Its build takes 14 s here.
-    const job = await stub.seed("review_speech", { proxy: "on", first_preview: false, slow_rebuild: 14 });
+    const job = await stub.seed("review_speech", { proxy: "on", fps: 60, first_preview: false, slow_rebuild: 14 });
     const posts = previewPosts(page, job.id);
     await openVorschau(page, job.id);
     const frame = page.getByTestId("preview-frame");
@@ -489,13 +489,13 @@ test.describe("the Vorschau shows the edit as stored (back from Fine-tune)", TAG
     await expect(frame).toHaveAttribute("data-playing", "true");
   });
 
-  test("on the proxy (a save doesn't rebuild the preview): asked for once after a cut, none of the old cut meanwhile, then the new one", async ({
+  test("a proxy too fast to play (a save doesn't rebuild the preview): asked for once after a cut, none of the old cut meanwhile, then the new one", async ({
     page,
     stub,
   }) => {
     // No page.route here: the browser may answer the old file's requests
     // from its cache, so they can't be what starts the build.
-    const job = await stub.seed("review_speech", { proxy: "on", first_preview: false, slow_rebuild: 4 });
+    const job = await stub.seed("review_speech", { proxy: "on", fps: 60, first_preview: false, slow_rebuild: 4 });
     const posts = previewPosts(page, job.id);
     await openVorschau(page, job.id);
     const frame = page.getByTestId("preview-frame");
@@ -523,7 +523,7 @@ test.describe("the Vorschau shows the edit as stored (back from Fine-tune)", TAG
   });
 
   test("a build the server lost (a restart or deploy): asked for again, then the new preview plays", async ({ page, stub }) => {
-    const job = await stub.seed("review_speech", { proxy: "on", first_preview: false, slow_rebuild: 4 });
+    const job = await stub.seed("review_speech", { proxy: "on", fps: 60, first_preview: false, slow_rebuild: 4 });
     const posts = previewPosts(page, job.id);
     await openVorschau(page, job.id);
     const frame = page.getByTestId("preview-frame");
@@ -585,7 +585,7 @@ test.describe("the Vorschau shows the edit as stored (back from Fine-tune)", TAG
   });
 
   test("a preview that can't be built: asked once more, then a note instead of the old cut; Export stays", async ({ page, stub }) => {
-    const job = await stub.seed("review_speech", { render_seconds: 20 });
+    const job = await stub.seed("review_speech", { proxy: "on", fps: 60, render_seconds: 20 });
     await openVorschau(page, job.id);
     await openRefine(page, job.id);
     await cutWords(page, "Nobody", "point.");
@@ -633,7 +633,7 @@ test.describe("the Vorschau shows the edit as stored (back from Fine-tune)", TAG
     stub,
   }) => {
     // The preview of a cut takes 8 s to build here, the export 30 s.
-    const job = await stub.seed("review_speech", { proxy: "on", slow_rebuild: 8, render_seconds: 30 });
+    const job = await stub.seed("review_speech", { proxy: "on", fps: 60, slow_rebuild: 8, render_seconds: 30 });
     await openVorschau(page, job.id);
     const frame = page.getByTestId("preview-frame");
     const video = page.getByTestId("preview-video");

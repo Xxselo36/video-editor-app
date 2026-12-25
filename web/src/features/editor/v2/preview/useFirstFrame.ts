@@ -14,12 +14,18 @@
  *   video preloads ("auto"), so the frame arrives without a gesture.
  */
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { clipStill, type FileGrid } from "@/lib/editPlayback";
 
 /** Where the still sits: the first enabled clip's start (proxy) or just after 0 (the cut preview). */
-export function firstFrameTime(mode: string, segs: readonly { start: number; disabled?: boolean }[]): number {
+export function firstFrameTime(
+  mode: string,
+  segs: readonly { start: number; end: number; disabled?: boolean }[],
+  grid?: FileGrid,
+): number {
   if (mode !== "proxy") return 0.001;
   const first = segs.find((s) => !s.disabled);
-  return Math.max(0.001, first ? first.start : 0);
+  if (!first) return 0.001;
+  return Math.max(0.001, grid ? clipStill(first, grid) : first.start);
 }
 
 export function useFirstFrame(

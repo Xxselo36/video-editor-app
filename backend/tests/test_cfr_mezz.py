@@ -124,24 +124,22 @@ def _bursty_clip(path: Path) -> Path:
 
 
 def test_untrusted_rate_mezz_is_constant_at_its_own_rate(tmp_path):
-    """A bursty VFR upload (no cfr_rate) and its proxy come out constant
-    at the stream's own 60 fps, held frames repeated — what ffmpeg 7 made
-    of it, so the analysis reports the same mezz_fps (60, constant) on
+    """A bursty VFR upload (no cfr_rate) comes out constant at the
+    stream's own 60 fps, held frames repeated — what ffmpeg 7 made of it, so the analysis reports the same mezz_fps (60, constant) on
     ffmpeg 9, whose MP4 output would otherwise keep the bursts (30 fps
-    average, variable)."""
+    average, variable). Its proxy is made from that file, not beside it
+    (every second frame of it: test_proxy_rate.py)."""
     src = _bursty_clip(tmp_path / "in.mp4")
     assert pipeline.cfr_rate_of(str(src)) is None
     assert len(set(_deltas(src))) > 1
     out, proxy = tmp_path / "normalized.mp4", tmp_path / pipeline.PROXY_NAME
-    assert pipeline._normalize_orientation(str(src), str(out), proxy_path=str(proxy))
-    for f in (out, proxy):
+    assert not pipeline._normalize_orientation(str(src), str(out), proxy_path=str(proxy))
+    assert pipeline._is_cfr(str(out), 60.0) and not proxy.exists()
+    assert pipeline._make_proxy(str(out), str(proxy))
+    for f, rate in ((out, 60), (proxy, 30)):
         d = _deltas(f)
         assert max(d) - min(d) < 0.0015, (f.name, sorted(set(d)))
-        assert sum(d) / len(d) == pytest.approx(1 / 60, abs=1e-4)
-    assert pipeline._is_cfr(str(out), 60.0)
-    again = tmp_path / "proxy2.mp4"
-    assert pipeline._make_proxy(str(src), str(again))
-    assert pipeline._is_cfr(str(again), 60.0)
+        assert sum(d) / len(d) == pytest.approx(1 / rate, abs=1e-4)
 
 
 def test_low_fps_upload_is_not_raised_to_24(tmp_path, monkeypatch):

@@ -1,6 +1,6 @@
 /**
- * Preview mode (no proxy: the server builds a cut preview.mp4 for every
- * timeline save — production today): keeping what plays in step with the
+ * Preview mode (no proxy to play: the server builds a cut preview.mp4 for
+ * the timeline — the way out, proxyPlays): keeping what plays in step with the
  * timeline while a rebuild runs, and across the swap to the new file.
  * Pure functions over the preview's segment list (`videoSegs`: the source
  * ranges the playing file was cut from, back to back) and the edit's
@@ -17,7 +17,9 @@
  *                   file, a jump to other content by what was trimmed
  *                   before the playhead
  */
-import type { EditorSeg } from "@/features/editor/timeline/mechanics";
+import { exactFps, type EditorSeg } from "@/features/editor/timeline/mechanics";
+import type { FileGrid } from "@/lib/editPlayback";
+import { PROXY_MAX_FPS, type Rates } from "./proxyPlays";
 
 export type Segs = [number, number][];
 
@@ -171,21 +173,13 @@ export function skipTarget(plan: Segs, t: number, lead = 0.03, land = 0.045): nu
   return "end";
 }
 
-/**
- * The fastest video the editor plays the proxy of (round 9): 24, 25, 29.97
- * and 30 fps. A 50 / 59.94 / 60 fps job, and one whose frame rate is not
- * known, plays the server's cut preview, as with CLEO_PROXY_VIDEO off: the
- * proxy player's joins showed cut frames at 50 and 60 fps (rounds 7 and 8:
- * a 90 Hz screen, 1.25x, late timers, the browser's decoder leaping over
- * kept frames), and without the rate it has no frame grid to join
- * on (the frame callbacks as Chromium runs them read a 50 fps proxy at 2x
- * as 25 fps). The proxy has the mezz's frames and rate: GET /jobs/{id} fps.
- */
-export const PROXY_MAX_FPS = 30.03;
-
-/** Does the editor play the proxy of a video at `fps` (GET /jobs/{id} fps)? */
-export function proxyPlays(fps: number | null | undefined): boolean {
-  return typeof fps === "number" && fps > 0 && fps <= PROXY_MAX_FPS;
+/** The proxy's frames on the video's grid, for EditPlayer: its frame k is
+ *  the video's frame k · every. */
+export function proxyGrid({ fps, proxy_fps }: Rates): FileGrid {
+  if (!proxy_fps || !fps || fps <= PROXY_MAX_FPS) return { fps: proxy_fps ?? fps, every: 1 };
+  const every = Math.max(1, Math.round(fps / proxy_fps));
+  // (from the video's rate: the stored ones are rounded)
+  return { fps: exactFps(fps) / every, every };
 }
 
 /** How far into a part a skip lands: one frame of the file (30 fps when unknown) and a hair. */

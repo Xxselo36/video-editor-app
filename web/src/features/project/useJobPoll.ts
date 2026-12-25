@@ -32,6 +32,10 @@ export type JobPoll = {
   /** The preview of the stored timeline couldn't be built: asked once
    *  more, it failed again. */
   previewFailed: boolean;
+  /** The proxy can't be played here (gone, codec): the preview then,
+   *  asked for from now on (`onProxyFailed`: the player says so). */
+  proxyFailed: boolean;
+  onProxyFailed: () => void;
   /** GETs in a row without an answer to go by (offline, the server
    *  down): from jobPoll's UNREACHABLE_AFTER the page says so. */
   failures: number;
@@ -43,6 +47,7 @@ export function useJobPoll(jobId: string): JobPoll {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [settled, setSettled] = useState(0);
   const [previewFailed, setPreviewFailed] = useState(false);
+  const [proxyFailed, setProxyFailed] = useState<string | null>(null);
   // Counted per job: another project's page starts at none.
   const [failed, setFailed] = useState({ jobId, n: 0 });
   // The running poll (null until it starts).
@@ -76,6 +81,19 @@ export function useJobPoll(jobId: string): JobPoll {
     else setLoad({ state: "job", job });
   }, []);
   const refresh = useCallback(() => pollRef.current?.refresh(), []);
+  const onProxyFailed = useCallback(() => {
+    setProxyFailed(jobId);
+    pollRef.current?.needPreview();
+  }, [jobId]);
 
-  return { load, setJob, settled, refresh, previewFailed, failures: failed.jobId === jobId ? failed.n : 0 };
+  return {
+    load,
+    setJob,
+    settled,
+    refresh,
+    previewFailed,
+    proxyFailed: proxyFailed === jobId,
+    onProxyFailed,
+    failures: failed.jobId === jobId ? failed.n : 0,
+  };
 }

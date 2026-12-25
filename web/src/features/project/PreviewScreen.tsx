@@ -469,6 +469,8 @@ export default function PreviewScreen({
   setJob,
   settled,
   previewFailed,
+  proxyFailed,
+  onProxyFailed,
 }: {
   job: JobStatus;
   setJob: (job: JobStatus) => void;
@@ -477,6 +479,9 @@ export default function PreviewScreen({
   settled: number;
   /** useJobPoll's: the preview of the stored timeline couldn't be built. */
   previewFailed: boolean;
+  /** useJobPoll's: the proxy can't be played here; the player says so. */
+  proxyFailed: boolean;
+  onProxyFailed: () => void;
 }) {
   const t = useT();
   const lang = useLang();
@@ -731,7 +736,17 @@ export default function PreviewScreen({
   else if (state === "done" && job.has_output)
     frame = <ExportedVideo key={gen} job={job} onPicture={() => setPictured(gen)} onPlaying={setPlaying} />;
   else if (state === "failed" || state === "done") frame = <StillFrame job={job} wide={wide} />;
-  else frame = <PreviewVideo job={job} settled={settled} failed={previewFailed} onMissing={noteMissing} />;
+  else
+    frame = (
+      <PreviewVideo
+        job={job}
+        settled={settled}
+        failed={previewFailed}
+        proxyFailed={proxyFailed}
+        onProxyFailed={onProxyFailed}
+        onMissing={noteMissing}
+      />
+    );
 
   const failedCode = renderFailed(job);
   const failedText = failedCode

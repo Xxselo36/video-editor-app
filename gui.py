@@ -430,7 +430,7 @@ class VideoEditorApp(ctk.CTk):
 
         def _open_download():
             import webbrowser
-            webbrowser.open("https://getsmartcut.app")
+            webbrowser.open("https://cleocuts.com")
 
         ctk.CTkButton(
             banner, text="Download", width=80, height=24,
