@@ -1,12 +1,17 @@
 """What one account may read of its projects (backend/main.py "What reading
 may take"): so much a minute, counted by the size of what is read, whatever
 it is asked for. Far more than people at work need; whoever is over it is
-told to wait, and the web app does (web/src/lib/api.test.ts)."""
+told to wait, and the web app does (web/src/lib/api.test.ts). And what it
+asks for at once is answered one after the other (_turn)."""
 from __future__ import annotations
 
+import asyncio
 import random
+import threading
+import time
 from types import SimpleNamespace
 
+import httpx
 import pytest
 
 import backend.main as M
@@ -154,6 +159,101 @@ def test_the_operators_tools_are_not_counted(client, auth_on, monkeypatch,
                  f"/jobs/status?ids={job_id}"):
         assert client.get(path, headers=ADMIN).status_code == 200
     assert counted == []
+
+
+# ── one after the other ──────────────────────────────────────────────
+
+
+@pytest.fixture
+def at_once(monkeypatch):
+    """at_once([(headers, method, path, body)]): all of it asked for at the
+    same moment, of one server. Returns the answers' codes, how many
+    projects one account had being read at a time, at most, and when
+    (seconds) each account's were read."""
+    lock, reading, most = threading.Lock(), [], [0]
+    owners: dict[str, str] = {}
+    began, when = [0.0], []
+
+    def slowly(real):
+        def read(job_id, *a, **kw):
+            owner = owners.get(job_id)
+            with lock:
+                reading.append(owner)
+                most[0] = max(most[0], max(map(reading.count, reading)))
+                when.append((time.monotonic() - began[0], owner))
+            time.sleep(0.02 if owners else 0)
+            try:
+                return real(job_id, *a, **kw)
+            finally:
+                with lock:
+                    reading.remove(owner)
+        return read
+    for name in ("get", "modify"):
+        monkeypatch.setattr(store, name, slowly(getattr(store, name)))
+
+    async def ask(asked):
+        async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=M.app),
+                base_url="http://t") as c:
+            return await asyncio.gather(*(
+                c.request(method, path, json=body, headers=headers)
+                for headers, method, path, body in asked))
+
+    def _at_once(asked):
+        owners.update((job.id, job.owner_id) for job in store.scan())
+        when.clear()
+        most[0], began[0] = 0, time.monotonic()
+        codes = [r.status_code for r in asyncio.run(ask(asked))]
+        return codes, most[0], when
+    return _at_once
+
+
+def test_an_account_is_answered_one_after_the_other(
+        client, auth_on, bearer, at_once, monkeypatch):
+    """However much it asks for at once, of however many projects, reading
+    and saving."""
+    # (A preview that a save asks for is built on its own.)
+    monkeypatch.setattr(M, "_preview_needed", lambda job: False)
+    one, other = _in_review(), _in_review()
+    me = bearer("user_a")
+    codes, most, _ = at_once([
+        (me, "GET", f"/jobs/{one}", None),
+        (me, "GET", f"/jobs/{one}/doc", None),
+        (me, "GET", f"/jobs/{other}/doc", None),
+        (me, "GET", f"/jobs/{other}/subtitles", None),
+        (me, "GET", f"/jobs/{one}/captions.srt", None),
+        (me, "PATCH", f"/jobs/{one}", {"title": "Anders"}),
+        (me, "PATCH", f"/jobs/{other}/doc", {
+            "base_rev": 0, "rev": 7, "format": {"aspect": "9:16"}}),
+        (me, "POST", f"/jobs/{one}/phrases", {"rev": 7, "phrases": [
+            {"start": 0, "end": 1, "text": "Hallo"}]}),
+        (me, "POST", f"/jobs/{one}/edit-segments", SAVED),
+        (me, "POST", f"/jobs/{one}/social-caption", {"text": "Neu"}),
+        (me, "POST", f"/jobs/{one}/render", {"subtitles": "none"})])
+    assert codes == [200] * 10 + [400]
+    assert most == 1
+
+
+def test_nobody_else_waits_for_it(client, auth_on, bearer, at_once):
+    """More of one account's at once than the server has threads: somebody
+    else who comes after all of it is answered long before."""
+    mine, theirs = _in_review(), _in_review("user_b")
+    codes, _, when = at_once(
+        [(bearer("user_a"), "GET", f"/jobs/{mine}", None)] * 60
+        + [(bearer("user_b"), "GET", f"/jobs/{theirs}", None)])
+    assert codes == [200] * 61
+    order = [owner for _at, owner in when]
+    assert order.index("user_b") < 20 and order.count("user_a") == 60
+
+
+def test_a_turn_ends_with_a_refusal_too(client, auth_on, bearer, at_once):
+    mine, me = _in_review(), bearer("user_a")
+    codes, _, _ = at_once([(me, "GET", "/jobs/000000000000", None),
+                           (me, "POST", f"/jobs/{mine}/phrases",
+                            {"phrases": 1}),
+                           (me, "GET", f"/jobs/{mine}", None)])
+    assert codes == [404, 400, 200]
+    assert not M._TURNS
 
 
 # ── how much something counts ────────────────────────────────────────

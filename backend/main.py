@@ -83,8 +83,9 @@ import uuid
 from collections import OrderedDict
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any, AsyncIterator, Callable, Iterable
 from urllib.parse import urlencode
+from weakref import WeakValueDictionary
 
 from contextlib import asynccontextmanager, contextmanager
 import time
@@ -6206,9 +6207,42 @@ _SUMMARY_FIELDS = (
 # nobody asked for them), and writes its answer as JSON itself, in its own
 # thread (JSONResponse): a dict that a route returns is taken apart value
 # by value first, in Python and on the event loop, while everybody waits.
+#
+# And what one account asks for is answered one after the other (_turn): all
+# of it needs the same core, so nobody waits longer for it, and however much
+# somebody asks for at once, everybody else's requests go in between.
+
+# Whose turn it is, for as long as somebody has it or waits for it.
+_TURNS: WeakValueDictionary[tuple, asyncio.Lock] = WeakValueDictionary()
 
 
-@app.get("/jobs")
+@asynccontextmanager
+async def _turn(user: User | None, job_id: str) -> AsyncIterator[None]:
+    """This caller's account's turn. (Whoever waits for it holds no thread.
+    By event loop, as its lock is: the server has one, the tests many.)"""
+    whose = _whose_reads(user, job_id)
+    if whose is None:
+        yield
+        return
+    async with _TURNS.setdefault((asyncio.get_running_loop(), whose),
+                                 asyncio.Lock()):
+        yield
+
+
+def _in_turn(known: Callable[..., Any]) -> list:
+    """For a route that reads projects, or saves one, and waits for nothing
+    else. `known`: the dependency that says who asks."""
+    async def turn(request: Request, user: User | None = Depends(known)
+                   ) -> AsyncIterator[None]:
+        async with _turn(user, request.path_params.get("job_id", "")):
+            yield
+    return [Depends(turn, scope="function")]
+
+
+_IN_TURN = _in_turn(current_user)
+
+
+@app.get("/jobs", dependencies=_IN_TURN)
 def list_jobs(request: Request, fields: str = "",
               user: User = Depends(require_user)):
     """The caller's projects, newest first — all of them: the Projects
@@ -6383,7 +6417,8 @@ async def jobs_status(request: Request, ids: str = "",
                                 if i.strip()))
     if len(wanted) > _STATUS_MAX_IDS:
         raise HTTPException(400, "too_many_ids")
-    body = await run_in_threadpool(_status_rows, wanted, user)
+    async with _turn(user, "".join(wanted[:1])):
+        body = await run_in_threadpool(_status_rows, wanted, user)
     raw = json.dumps(body, separators=(",", ":")).encode()
     etag = f'W/"{hashlib.sha1(raw).hexdigest()}"'
     headers = {"ETag": etag, "Cache-Control": "private, no-cache"}
@@ -6393,7 +6428,7 @@ async def jobs_status(request: Request, ids: str = "",
                     headers=headers)
 
 
-@app.get("/jobs/{job_id}")
+@app.get("/jobs/{job_id}", dependencies=_IN_TURN)
 def get_job(job_id: str, request: Request,
             user: User | None = Depends(current_user)):
     job = get_owned_job(job_id, user, TRANSCRIPT)
@@ -6632,7 +6667,7 @@ def _no_doc(job: Job) -> ApiRefusal:
     return ApiRefusal(404, "no_doc")
 
 
-@app.get("/jobs/{job_id}/doc")
+@app.get("/jobs/{job_id}/doc", dependencies=_IN_TURN)
 def get_doc(job_id: str, request: Request,
             user: User | None = Depends(current_user)):
     """{doc, rev, read_only}. 409 doc_not_ready while the analysis runs,
@@ -6715,7 +6750,8 @@ async def patch_doc(job_id: str, request: Request,
         payload = json.loads(raw or b"null")
     except (ValueError, UnicodeDecodeError):
         raise ApiRefusal(400, "invalid_json")
-    return await run_in_threadpool(_patch_doc, job_id, payload, user)
+    async with _turn(user, job_id):
+        return await run_in_threadpool(_patch_doc, job_id, payload, user)
 
 
 def _patch_doc(job_id: str, payload: Any, user: User | None) -> dict:
@@ -6948,7 +6984,7 @@ def _clean_title(value: Any) -> str | None:
 _TITLE_KEEP = frozenset("\u200c\u200d\ufe0f")
 
 
-@app.patch("/jobs/{job_id}")
+@app.patch("/jobs/{job_id}", dependencies=_IN_TURN)
 def patch_job(job_id: str, payload: dict,
               user: User | None = Depends(current_user)):
     """{title?, caption_style?} (at least one).
@@ -8066,7 +8102,7 @@ def _may_be_worked_on(job: Job) -> bool:
         return True
 
 
-@app.get("/jobs/{job_id}/subtitles")
+@app.get("/jobs/{job_id}/subtitles", dependencies=_IN_TURN)
 def get_subtitles(job_id: str, request: Request,
                   user: User | None = Depends(current_user)):
     """Subtitles produced by analyze, for the review editor. An empty 304
@@ -9021,8 +9057,10 @@ async def post_edit_segments(job_id: str, payload: dict,
         preview_status – _preview_fields ("ready" / "building" /
                          "failed" / "stale"), preview_error its code
     """
-    saved = await run_in_threadpool(_save_edit_segments, job_id, payload, user)
-    job = await run_in_threadpool(store.get, job_id, TRANSCRIPT)
+    async with _turn(user, job_id):
+        saved = await run_in_threadpool(_save_edit_segments, job_id, payload,
+                                        user)
+        job = await run_in_threadpool(store.get, job_id, TRANSCRIPT)
     if job is None:
         raise HTTPException(404, "job not found")
     needed = _preview_needed(job)
@@ -9244,7 +9282,7 @@ def _save_edit_segments(job_id: str, payload: dict, user: User | None
                           _preview_effects(effects))
 
 
-@app.post("/jobs/{job_id}/phrases")
+@app.post("/jobs/{job_id}/phrases", dependencies=_IN_TURN)
 def post_phrases(job_id: str, payload: dict,
                  user: User | None = Depends(current_user)):
     """Save the review transcript (edited text, deleted lines) so it
@@ -9344,9 +9382,10 @@ async def post_recompute_scenes(job_id: str, payload: dict,
     "confirmed": true; every other event is the creator's own and acts
     in full (_save_recomputed_scenes).
     """
-    source, new_segments = await run_in_threadpool(
-        _save_recomputed_scenes, job_id, payload, user)
-    job = await run_in_threadpool(store.get, job_id, TRANSCRIPT)
+    async with _turn(user, job_id):
+        source, new_segments = await run_in_threadpool(
+            _save_recomputed_scenes, job_id, payload, user)
+        job = await run_in_threadpool(store.get, job_id, TRANSCRIPT)
     if job is None:
         raise HTTPException(404, "job not found")
     # Rebuild the preview video so the review UI reflects the new cuts
@@ -10168,7 +10207,7 @@ def _refuse_ended(job_id: str) -> None:
     _refuse_past_editing(cur)
 
 
-@app.post("/jobs/{job_id}/render")
+@app.post("/jobs/{job_id}/render", dependencies=_IN_TURN)
 def post_render(job_id: str, payload: dict,
                 user: User | None = Depends(current_user)):
     """Kick off the render with (possibly edited) subtitles. Exactly one
@@ -10397,7 +10436,7 @@ def reopen_job(job_id: str, user: User | None = Depends(current_user)):
 _SOCIAL_MAX_CHARS = 5000
 
 
-@app.post("/jobs/{job_id}/social-caption")
+@app.post("/jobs/{job_id}/social-caption", dependencies=_IN_TURN)
 def save_social_caption(job_id: str, payload: dict,
                         user: User | None = Depends(current_user)):
     """{text}: the post text as the user edited it (saved only; there is
@@ -10435,14 +10474,14 @@ def _caption_file(job_id: str, user: User | None, kind: str) -> Response:
                              "Cache-Control": "private, no-cache"})
 
 
-@app.get("/jobs/{job_id}/captions.srt")
+@app.get("/jobs/{job_id}/captions.srt", dependencies=_in_turn(download_user))
 def captions_srt(job_id: str,
                  user: User | None = Depends(download_user)):
     """The latest export's captions as SubRip, in output time."""
     return _caption_file(job_id, user, "srt")
 
 
-@app.get("/jobs/{job_id}/captions.vtt")
+@app.get("/jobs/{job_id}/captions.vtt", dependencies=_in_turn(download_user))
 def captions_vtt(job_id: str,
                  user: User | None = Depends(download_user)):
     """The latest export's captions as WebVTT, in output time."""
