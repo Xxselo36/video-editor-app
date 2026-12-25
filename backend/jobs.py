@@ -14,6 +14,7 @@ Railway that's a mounted persistent volume; locally it defaults to /tmp.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -25,7 +26,9 @@ import uuid
 from contextlib import contextmanager
 from dataclasses import MISSING, dataclass, field, fields
 from pathlib import Path
-from typing import Any, Callable, Iterable, Iterator, Literal, NamedTuple
+from typing import (
+    Any, Callable, ClassVar, Iterable, Iterator, Literal, NamedTuple,
+)
 
 from backend import db, errors, exports, taskq
 
@@ -441,6 +444,9 @@ class Job:
     # release can't drop them. Never part of the API.
     _extras: dict[str, Any] = field(default_factory=dict, repr=False,
                                     compare=False)
+    # Of a job the store read (get), not a field: which writing of its row
+    # that was. Another write, another state.
+    row_state: ClassVar[str | None] = None
 
     def source_ref(self) -> str | None:
         """The upload object: source_key, or where jobs from before the
@@ -1353,6 +1359,7 @@ class JobStore:
                 elif isinstance(d.get(field), dict):
                     d[field].pop(part, None)
             job = job_from_dict(d)
+            job.row_state = hashlib.sha1(row["data"].encode()).hexdigest()
         except Exception as e:
             print(f"[jobstore] deserialize failed for {job_id}: {e}",
                   flush=True)

@@ -1103,13 +1103,18 @@ class PgJobStore:
                           for field, part in parts.items())
         with self._db.connection() as conn:
             row = conn.execute(
-                f"SELECT data - %s::text[]{columns} FROM (SELECT data || '{{}}' "
-                "AS data FROM jobs WHERE id = %s OFFSET 0) AS job",
+                f"SELECT state, data - %s::text[]{columns} FROM (SELECT "
+                # (Every write makes a new version of the row: another
+                # transaction, in another place.)
+                "md5(xmin::text || ctid::text) AS state, "
+                "data || '{}' AS data FROM jobs WHERE id = %s OFFSET 0) AS job",
                 ([field for field, _ in named], job_id)).fetchone()
         if row is None:
             return None
-        return self._with_position(
-            self._load(job_id, row[0], dict(zip(parts, row[1:]))))
+        job = self._load(job_id, row[1], dict(zip(parts, row[2:])))
+        if job is not None:
+            job.row_state = row[0]
+        return self._with_position(job)
 
     def update(self, job_id: str, **fields_to_update: Any) -> None:
         self._write(job_id, None, fields_to_update)

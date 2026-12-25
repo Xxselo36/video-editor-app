@@ -6401,6 +6401,31 @@ def get_job(job_id: str, request: Request,
     return JSONResponse(out)
 
 
+# /doc and /subtitles answer from the project's row alone. So they carry the
+# row's state as their ETag, the browser asks with it by itself the next
+# time, and as long as nobody wrote the row it goes on with what it has: no
+# word is read again, nor sent. (Another start of the server may be other
+# code, which may answer otherwise.)
+_ETAG_START = uuid.uuid4().hex[:8]
+
+
+def _row_headers(job: Job) -> dict[str, str]:
+    return {"ETag": f'W/"{_ETAG_START}{job.row_state}"',
+            "Cache-Control": "private, no-cache"}
+
+
+def _unchanged(job_id: str, user: User | None,
+               request: Request) -> Response | None:
+    """304 for a caller who may see the project and has this answer about it
+    already (If-None-Match), else None."""
+    has = request.headers.get("if-none-match")
+    if not has:
+        return None
+    headers = _row_headers(get_owned_job(job_id, user, TRANSCRIPT))
+    return (Response(status_code=304, headers=headers)
+            if _etag_matches(has, headers["ETag"]) else None)
+
+
 # ── What saves may write ─────────────────────────────────────────────
 # A save writes the project's whole row again, whatever it changed: in
 # Postgres 0.1 MB for ten minutes of video, 0.7 MB for an hour. The rows it
@@ -6519,10 +6544,14 @@ def _no_doc(job: Job) -> ApiRefusal:
 
 
 @app.get("/jobs/{job_id}/doc")
-def get_doc(job_id: str, user: User | None = Depends(current_user)):
+def get_doc(job_id: str, request: Request,
+            user: User | None = Depends(current_user)):
     """{doc, rev, read_only}. 409 doc_not_ready while the analysis runs,
     404 no_doc for a job analysed before the doc existed. A transcript in a
-    script no caption font has: style "none", as its export."""
+    script no caption font has: style "none", as its export. An empty 304
+    while nothing has changed (_unchanged)."""
+    if (same := _unchanged(job_id, user, request)) is not None:
+        return same
     job = get_owned_job(job_id, user, transcript_but("doc.words"))
     if job.doc is None:
         raise _no_doc(job)
@@ -6544,7 +6573,7 @@ def get_doc(job_id: str, user: User | None = Depends(current_user)):
             store.modify(job_id, _migrate)
     return JSONResponse({"doc": doc, "rev": job.doc_rev,
                          "read_only": job.status != "awaiting_review",
-                         **_doc_captions(job)})
+                         **_doc_captions(job)}, headers=_row_headers(job))
 
 
 def _doc_captions(job: Job) -> dict[str, Any]:
@@ -7949,8 +7978,12 @@ def _may_be_worked_on(job: Job) -> bool:
 
 
 @app.get("/jobs/{job_id}/subtitles")
-def get_subtitles(job_id: str, user: User | None = Depends(current_user)):
-    """Subtitles produced by analyze, for the review editor."""
+def get_subtitles(job_id: str, request: Request,
+                  user: User | None = Depends(current_user)):
+    """Subtitles produced by analyze, for the review editor. An empty 304
+    while nothing has changed (_unchanged)."""
+    if (same := _unchanged(job_id, user, request)) is not None:
+        return same
     job = get_owned_job(job_id, user,
                         transcript_but("subtitles", "edited_phrases"))
     if job.status != "awaiting_review":
@@ -7964,7 +7997,7 @@ def get_subtitles(job_id: str, user: User | None = Depends(current_user)):
         # the v2 editor compares it with the edit doc's rev to tell a
         # newer v1 edit from an older one (UX8, web state/reconcile.ts).
         "phrases_rev": job.edited_phrases_rev or 0,
-    })
+    }, headers=_row_headers(job))
 
 
 # ── Media routes ─────────────────────────────────────────────────────

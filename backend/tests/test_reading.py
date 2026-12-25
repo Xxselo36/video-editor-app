@@ -324,3 +324,63 @@ def test_the_answers_are_those_of_the_whole_project(client, monkeypatch):
                                       separators=(",", ":")).encode()
             seen += 1
     assert seen > 100
+
+
+# ── what hasn't changed isn't read again ─────────────────────────────
+
+
+@pytest.mark.parametrize("path", ["/doc", "/subtitles"])
+def test_who_has_the_answer_already_gets_an_empty_304(client, reads, path):
+    job_id = _in_review(edit_rev=0)
+    url = f"/jobs/{job_id}{path}"
+    first = client.get(url)
+    # (The browser keeps it, and asks each time whether it still holds.)
+    assert first.headers["cache-control"] == "private, no-cache"
+    has = {"If-None-Match": first.headers["etag"]}
+    reads.clear()
+    r = client.get(url, headers=has)
+    assert (r.status_code, r.content) == (304, b"")
+    assert r.headers["etag"] == first.headers["etag"]
+    assert reads == [set()]
+    # Whatever is written, by whomever: the answer as it is now.
+    def by_the_server():
+        store.modify(job_id, lambda cur: {"updated_at": cur.updated_at,
+                                          "media_bytes": {"x": 1}})
+    for save in ("doc", "title", "timeline", "lines", "post text",
+                 by_the_server):
+        if callable(save):
+            save()
+        else:
+            method, more, body = SAVES[save]
+            assert client.request(method, f"/jobs/{job_id}{more}",
+                                  json=body).status_code == 200
+        r = client.get(url, headers=has)
+        assert r.status_code == 200, save
+        assert r.headers["etag"] != has["If-None-Match"]
+        has = {"If-None-Match": r.headers["etag"]}
+        assert client.get(url, headers=has).status_code == 304
+    assert r.content == client.get(url).content != first.content
+    # No longer in review: said as ever.
+    store.update(job_id, status="done")
+    assert client.get(url, headers=has).status_code == (
+        200 if path == "/doc" else 409)
+
+
+def test_another_start_of_the_server_answers_anew(client, monkeypatch):
+    url = f"/jobs/{_in_review()}/doc"
+    has = {"If-None-Match": client.get(url).headers["etag"]}
+    assert client.get(url, headers=has).status_code == 304
+    monkeypatch.setattr(M, "_ETAG_START", "another1")
+    assert client.get(url, headers=has).status_code == 200
+
+
+def test_nobody_else_is_told_that_nothing_has_changed(client, auth_on,
+                                                      bearer):
+    url = f"/jobs/{_in_review(owner_id='user_a')}/doc"
+    has = {"If-None-Match": client.get(url, headers=bearer("user_a")
+                                       ).headers["etag"]}
+    assert client.get(url, headers={**bearer("user_a"), **has}
+                      ).status_code == 304
+    assert client.get(url, headers={**bearer("user_b"), **has}
+                      ).status_code == 404
+    assert client.get(url, headers=has).status_code == 401
