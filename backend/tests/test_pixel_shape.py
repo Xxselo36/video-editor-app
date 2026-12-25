@@ -153,7 +153,7 @@ def test_a_film_from_the_upload_to_its_exports(tmp_path, film,
     assert strip["tileW"] / strip["tileH"] == pytest.approx(
         mezz[0] / mezz[1], abs=0.03)
 
-    job = SimpleNamespace(video_size=res["video_size"])
+    job = SimpleNamespace(**pipeline.analysis_fields(res))
     assert exports.export_qualities(job) == ["720", "1080"]
     for quality, formats in (("720", ["9:16", "1:1", "16:9"]), ("1080", ["9:16"])):
         files = _render(res["normalized_path"], tmp_path / quality, job, quality,

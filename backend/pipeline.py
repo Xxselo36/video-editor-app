@@ -3034,6 +3034,7 @@ def analyze_only(
         # export_qualities).
         "source_size": _size_list(_display_size(input_path, streams.shape)),
         "video_size": _size_list(_video_size(normalized_path)),
+        "made_square": streams.shape != 1,
         "audio_loudness": audio["loudness"],
         "peaks_path": peaks_path if audio["peaks"] else None,
         "poster_path": poster_path if poster_ok else None,
@@ -3071,7 +3072,7 @@ def _analysis_doc(result: Any, subtitles: list, cleaned: dict[int, str],
 # (UT3); the doc is committed through backend.doc.commit_change.
 _ANALYSIS_FIELDS = ("mezz_fps", "mezz_cfr", "audio_loudness",
                     "format_warning", "cut_suggestions", "source_size",
-                    "video_size")
+                    "video_size", "made_square")
 
 
 def analysis_fields(res: dict[str, Any]) -> dict[str, Any]:

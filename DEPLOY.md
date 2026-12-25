@@ -2462,15 +2462,16 @@ lädt es neu hoch.
 **Qualität:** 720p oder 1080p, höchstens die des Originals. 4K gibt es
 nicht: `POST /jobs` analysiert immer in 1080p (eine höhere `resolution`
 wird dazu), und eine alte Seite, die noch einen 4K-Export anfragt, bekommt
-1080p. Ein Film, der breiter ist als 16:9 (etwa 1920 × 810), hat 1080p,
-wenn er so breit ist wie ein 1080p-Bild.
+1080p.
 
 **Breite Pixel:** manche Kameras speichern ein Bild schmaler, als es
 gezeigt wird (HDV und AVCHD mit 1440 × 1080, DV, ein Handy mit
 anamorphem Objektiv). Die Analyse macht daraus ein normales Bild, so
 breit, wie jeder Player es zeigt; Editor, Zuschnitte, Untertitel und alle
-Exporte stimmen dann. Bei Projekten, die vorher analysiert wurden, macht
-das der Render beim Export: dafür braucht auch Modal die neue Version.
+Exporte stimmen dann. Ein Film, der dadurch breiter ist als 16:9 (etwa
+1920 × 810), behält 1080p in der Auswahl. Bei Projekten, die vorher
+analysiert wurden, macht das der Render beim Export: dafür braucht auch
+Modal die neue Version.
 
 **Sofort-Export** (`CLEO_SPECULATIVE_RENDER=1`): direkt nach der Analyse
 rendert der Server ein Projekt, dessen erster Export v2 wäre (also mit

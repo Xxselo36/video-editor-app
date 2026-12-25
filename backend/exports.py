@@ -850,12 +850,13 @@ def video_short_side(job: Any) -> int | None:
 
 def export_qualities(job: Any) -> list[str]:
     """The qualities an export of the job offers, lowest first: each up
-    to the mezz's own (720p always). A film wider than 16:9 (a lens that
-    squeezes, a cinema format) is of the quality whose frame it fills:
-    1920 x 810 is 1080p."""
+    to the mezz's own (720p always). A film whose pixels were made square
+    (job.made_square) is of the quality whose frame it fills: behind a lens
+    that squeezes, 1920 x 1080 pixels became 1920 x 810."""
     short, long = _video_sides(job) or (_UNKNOWN_SHORT, 0)
-    own = max(short, long * 9 / 16)
-    offered = [q for q, px in QUALITIES.items() if px * _QUALITY_SLACK <= own]
+    if getattr(job, "made_square", False):
+        short = max(short, long * 9 / 16)
+    offered = [q for q, px in QUALITIES.items() if px * _QUALITY_SLACK <= short]
     return offered or ["720"]
 
 

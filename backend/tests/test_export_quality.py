@@ -46,11 +46,9 @@ def _job(size):
     ([1072, 1906], ["720", "1080"], "1080"),         # a little under 1080
     ([720, 1280], ["720"], "720"),                   # a 720p original
     ([360, 640], ["720"], "720"),                    # smaller: its own size
-    ([1920, 810], ["720", "1080"], "1080"),          # wider than 16:9: it
-    ([886, 1920], ["720", "1080"], "1080"),          # fills a 1080p frame,
-    ([1280, 540], ["720"], "720"),                   # or a 720p one
+    ([886, 1920], ["720"], "720"),                   # wider than 16:9 (a
+    ([1920, 810], ["720"], "720"),                   # phone's screen): 720p
     ([1440, 1080], ["720", "1080"], "1080"),
-    ([960, 720], ["720"], "720"),
     (None, ["720", "1080"], "1080"),                 # analysed before the sizes
     ("bad", ["720", "1080"], "1080"),
 ])
@@ -60,13 +58,23 @@ def test_the_qualities_a_job_offers(size, offered, default):
     assert exports.default_quality(job) == default
 
 
-def test_a_film_wider_than_16_9_at_its_own_quality():
-    """Its 1080p is the mezz as it is, its 720p scaled down like any."""
-    wide = _job([1920, 810])
-    assert exports.pick_quality(wide, None) == "1080"
-    assert exports.out_short_side(wide, "1080") is None
-    assert exports.is_own_size(wide, "1080")
-    assert exports.out_short_side(wide, "720") == 720
+@pytest.mark.parametrize("size, offered", [
+    ([1920, 810], ["720", "1080"]), ([810, 1920], ["720", "1080"]),
+    ([1920, 1080], ["720", "1080"]), ([1440, 1080], ["720", "1080"]),
+    ([1706, 720], ["720"]), ([1280, 536], ["720"]), ([1024, 576], ["720"]),
+    (None, ["720", "1080"]),
+])
+def test_a_film_whose_pixels_were_made_square(size, offered):
+    """Behind a lens that squeezes 1920 x 1080 pixels are 1920 x 810 square
+    ones (job.made_square): that is its 1080p still, as it is, and its 720p
+    scaled down like any."""
+    job = SimpleNamespace(video_size=size, made_square=True)
+    assert exports.export_qualities(job) == offered
+    assert exports.pick_quality(job, None) == offered[-1]
+    if size and min(size) == 810:
+        assert exports.out_short_side(job, "1080") is None
+        assert exports.is_own_size(job, "1080")
+        assert exports.out_short_side(job, "720") == 720
 
 
 def test_a_request_is_capped_at_the_videos_own():
@@ -193,9 +201,11 @@ def test_instant_export_keeps_the_quality(client, render, spec_on):
 
 
 def test_the_analysis_fields_carry_the_sizes():
-    res = {"mezz_fps": 30.0, "source_size": [3840, 2160], "video_size": [1920, 1080]}
+    res = {"mezz_fps": 30.0, "source_size": [3840, 2160], "video_size": [1920, 1080],
+           "made_square": True}
     out = pipeline.analysis_fields(res)
     assert out["source_size"] == [3840, 2160] and out["video_size"] == [1920, 1080]
+    assert out["made_square"] is True
 
 
 def test_a_job_that_asked_for_4k_is_analysed_at_1080p(tmp_path,
