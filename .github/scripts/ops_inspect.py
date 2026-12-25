@@ -241,16 +241,19 @@ def address(a) -> list[str]:
 
 
 def ceilings(c) -> list[str]:
-    """What the ceilings of requests and of saves have refused."""
+    """What the ceilings of requests, of saves and of reads have refused."""
     lines = ["== ceilings (since this backend started) =="]
     if not isinstance(c, dict):
         return lines + ["  not reported (a backend older than this check)"]
-    asked, saved = c.get("requests") or {}, c.get("saves") or {}
+    asked, saved, read = (c.get(k) or {} for k in ("requests", "saves", "reads"))
     lines.append(f"  requests: {safe(asked.get('refused'))} refused "
                  f"(CLEO_MAX_REQUESTS_PER_MIN), {safe(asked.get('addresses'))} "
                  "address(es) remembered")
     lines.append(f"  saves: {safe(saved.get('refused'))} refused "
                  f"(CLEO_SAVE_MB_PER_MIN), {safe(saved.get('accounts'))} "
+                 "account(s) remembered")
+    lines.append(f"  reads: {safe(read.get('refused'))} refused "
+                 f"(CLEO_READ_MB_PER_MIN), {safe(read.get('accounts'))} "
                  "account(s) remembered")
     return lines
 

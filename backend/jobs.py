@@ -444,9 +444,11 @@ class Job:
     # release can't drop them. Never part of the API.
     _extras: dict[str, Any] = field(default_factory=dict, repr=False,
                                     compare=False)
-    # Of a job the store read (get), not a field: which writing of its row
-    # that was. Another write, another state.
+    # Of a job that a store read, not fields. row_state (get): which writing
+    # of its row that was; another write, another state. read_bytes: how much
+    # was read, the row as it is stored and what of it came here.
     row_state: ClassVar[str | None] = None
+    read_bytes: ClassVar[int] = 0
 
     def source_ref(self) -> str | None:
         """The upload object: source_key, or where jobs from before the
@@ -1360,6 +1362,7 @@ class JobStore:
                     d[field].pop(part, None)
             job = job_from_dict(d)
             job.row_state = hashlib.sha1(row["data"].encode()).hexdigest()
+            job.read_bytes = len(row["data"])
         except Exception as e:
             print(f"[jobstore] deserialize failed for {job_id}: {e}",
                   flush=True)
@@ -1459,6 +1462,7 @@ class JobStore:
             job = self._deserialize(row["data"])
         except Exception:
             return None
+        job.read_bytes = len(row["data"])
         if expect is not None and job.status not in expect:
             return None
         fields_to_update = change(job) if callable(change) else change
@@ -1498,7 +1502,8 @@ class JobStore:
     def status_many(self, job_ids: list[str]) -> dict[str, dict[str, Any]]:
         """Scalar status fields (_STATUS_FIELDS) of several jobs in one
         query, keyed by id; missing ids are left out. The big structured
-        fields stay unparsed, so this is much cheaper than get()."""
+        fields stay unparsed, so this is much cheaper than get(). And
+        read_bytes, as Job's."""
         ids = list(dict.fromkeys(i for i in job_ids if i))
         if not ids:
             return {}
@@ -1517,7 +1522,7 @@ class JobStore:
             if not isinstance(d, dict):
                 continue
             out[r["id"]] = {k: d.get(k, defaults.get(k)) for k in _STATUS_FIELDS}
-            out[r["id"]]["id"] = r["id"]
+            out[r["id"]].update(id=r["id"], read_bytes=len(r["data"]))
         for job_id, pos in self._positions(list(out)).items():
             out[job_id]["queue_position"] = pos
         return out
@@ -1916,6 +1921,7 @@ class JobStore:
                 job = job_from_dict(d)
             except Exception:
                 continue
+            job.read_bytes = len(row["data"])
             yield job
 
     def each(self, *statuses: str,

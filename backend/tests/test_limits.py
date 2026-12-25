@@ -345,11 +345,13 @@ def test_the_report_names_the_ceilings(client, monkeypatch, ceiling):
         client.get("/config", headers=at("198.51.100.7"))
     body = client.get("/admin/capacity", headers=ADMIN).json()
     assert body["ceilings"]["requests"] == {"refused": 2, "addresses": 1}
-    assert body["ceilings"]["saves"] == {"refused": 0, "accounts": 0}
+    for kind in ("saves", "reads"):
+        assert body["ceilings"][kind] == {"refused": 0, "accounts": 0}
     assert body["limits"]["CLEO_MAX_REQUESTS_PER_MIN"] == 5
     assert body["limits"]["CLEO_SAVE_MB_PER_MIN"] == 120
+    assert body["limits"]["CLEO_READ_MB_PER_MIN"] == 1200
     text = "\n".join(_ops().report(body))
-    assert "requests: 2 refused" in text
+    assert "requests: 2 refused" in text and "reads: 0 refused" in text
 
 
 # ── what anybody may ask for ─────────────────────────────────────────

@@ -83,7 +83,7 @@ import uuid
 from collections import OrderedDict
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 from urllib.parse import urlencode
 
 from contextlib import asynccontextmanager, contextmanager
@@ -128,7 +128,7 @@ from backend import span_transcribe as span_tx  # noqa: E402
 from backend.whisper_groq import SPOKEN_LANGUAGES  # noqa: E402
 from backend import worker as task_worker  # noqa: E402
 from backend.auth import (
-    User, current_user, download_user, get_owned_job, media_user, require_user,
+    User, current_user, download_user, media_user, require_user,
 )
 from backend.jobs import (
     DEFAULT_PLAN, EDIT_GRACE_S, EVENTS_KEEP_DAYS, PLAN_RETENTION_DAYS,
@@ -6199,6 +6199,15 @@ _SUMMARY_FIELDS = (
 )
 
 
+# ── Answers that hold a project ──────────────────────────────────────
+# A project can be long (an hour has 12 000 words), and there is one
+# process for everybody. So a route reads only what it answers with
+# (jobs.TRANSCRIPT: all the words and captions of it are left out where
+# nobody asked for them), and writes its answer as JSON itself, in its own
+# thread (JSONResponse): a dict that a route returns is taken apart value
+# by value first, in Python and on the event loop, while everybody waits.
+
+
 @app.get("/jobs")
 def list_jobs(request: Request, fields: str = "",
               user: User = Depends(require_user)):
@@ -6213,11 +6222,13 @@ def list_jobs(request: Request, fields: str = "",
     and an unchanged list is an empty 304. Without it: the full rows
     (_LIST_FIELDS) as before."""
     out = []
+    _may_read(user, "")
     admin = _is_admin(user)
     keys = _SUMMARY_FIELDS if fields == "summary" else _LIST_FIELDS
     if storage_rule() != "off":
         keys += ("edit_until", "keep_until")
     for job in (store.scan() if user.is_service else _owner_jobs(user.id)):
+        _count_read(user, "", job.read_bytes)
         d = job.to_dict(admin=admin)
         out.append({k: d.get(k) for k in keys})
     out.sort(key=lambda d: d["created_at"] or d["updated_at"] or 0,
@@ -6261,7 +6272,10 @@ def _status_rows(ids: list[str], user: User | None) -> dict:
     (get_owned_job, including claiming beta jobs while
     auth.anon_claims_open()); jobs the caller can't see — or that are
     gone — are listed under "missing"."""
+    first = "".join(ids[:1])
+    _may_read(user, first)
     rows = store.status_many(ids)
+    _count_read(user, first, sum(r["read_bytes"] for r in rows.values()))
     claims_open = auth.anon_claims_open()
     jobs, missing = [], []
     for job_id in ids:
@@ -6379,15 +6393,6 @@ async def jobs_status(request: Request, ids: str = "",
                     headers=headers)
 
 
-# ── Answers that hold a project ──────────────────────────────────────
-# A project can be long (an hour has 12 000 words), and there is one
-# process for everybody. So a route reads only what it answers with
-# (jobs.TRANSCRIPT: all the words and captions of it are left out where
-# nobody asked for them), and writes its answer as JSON itself, in its own
-# thread (JSONResponse): a dict that a route returns is taken apart value
-# by value first, in Python and on the event loop, while everybody waits.
-
-
 @app.get("/jobs/{job_id}")
 def get_job(job_id: str, request: Request,
             user: User | None = Depends(current_user)):
@@ -6487,6 +6492,90 @@ def _count_save(who: str | None, job_id: str) -> None:
         return
     _SAVES.spend(who, size)
     _SAVES_ALL.spend("", size)
+
+
+# ── What reading may take ────────────────────────────────────────────
+# What a request about projects costs goes with how much of them it reads:
+# the rows as the database has them, and what of those comes here to be
+# answered with, or to be changed and written again. A megabyte of that takes
+# up to 25 ms of the one core this process has. Hence CLEO_READ_MB_PER_MIN for
+# one account: whatever it asks for and however often, that is half a core.
+# It is above what an hour's talk needs with three windows open that all
+# save and look as fast as they may (tests/test_read_limits.py). Whoever is
+# over it is told to wait, and the web app does (web/src/lib/api.ts).
+
+
+def _read_mb_per_min() -> float:
+    """CLEO_READ_MB_PER_MIN (1200; 0 = no limit)."""
+    return max(0.0, _env_float("CLEO_READ_MB_PER_MIN", 1200))
+
+
+# A quarter of a minute's worth may come at once.
+_READS = limits.Buckets(lambda: (_read_mb_per_min() * 1e6 / 60,
+                                 _read_mb_per_min() * 1e6 / 4))
+# People pass the address of a finished video on (auth.download_tokens), and
+# whoever opens it must not keep its owner waiting: what is opened this way
+# has a store of its own, a quarter as much a minute.
+_LINK_READS = limits.Buckets(lambda: (_read_mb_per_min() * 1e6 / 240,
+                                      _read_mb_per_min() * 1e6 / 4))
+# What a request counts besides, whatever it finds.
+_READ_LEAST = 250_000
+
+
+def _whose_reads(user: User | None, job_id: str
+                 ) -> tuple[limits.Buckets, str] | None:
+    """The store that what this caller reads counts in, and its key there.
+    None: the operator's own tools, not counted."""
+    if user is not None and user.is_service:
+        return None
+    if user is not None and user.by_link:
+        return _LINK_READS, user.id
+    return _READS, _uid(user) or f"job:{job_id}"
+
+
+def _may_read(user: User | None, job_id: str) -> None:
+    """Asked before anything is read: 429 too_many_requests while this
+    caller's account has read its share."""
+    whose = _whose_reads(user, job_id)
+    if whose is None:
+        return
+    reads, who = whose
+    wait = reads.wait_s(who)
+    if wait:
+        raise _too_many(wait)
+    reads.spend(who, _READ_LEAST)
+
+
+def _count_read(user: User | None, job_id: str, size: int) -> None:
+    """So much was read for this caller, or something else that takes as
+    long as reading it."""
+    whose = _whose_reads(user, job_id)
+    if whose is not None:
+        whose[0].spend(whose[1], size)
+
+
+def get_owned_job(job_id: str, user: User | None,
+                  without: Iterable[str] = ()) -> Job:
+    """auth.get_owned_job for a request, counted for its account."""
+    _may_read(user, job_id)
+    return auth.get_owned_job(
+        job_id, user, without,
+        lambda job: _count_read(user, job_id, job.read_bytes))
+
+
+def _save_project(who: str | None, job_id: str,
+                  change: Callable[[Job], dict[str, Any] | None]
+                  ) -> dict[str, Any] | None:
+    """store.modify for a save (`who`: _saver), counted for its account: the
+    project is read whole for it, and written whole if anything is new."""
+    def look(cur: Job) -> dict[str, Any] | None:
+        if who is not None:
+            _READS.spend(who, cur.read_bytes)
+        return change(cur)
+    written = store.modify(job_id, look)
+    if written is not None:
+        _count_save(who, job_id)
+    return written
 
 
 class _Unwritten:
@@ -6659,8 +6748,7 @@ def _patch_doc(job_id: str, payload: Any, user: User | None) -> dict:
             _UNWRITTEN.note("doc", job_id, stored, rev)
             return None
         return {"doc": doc, "doc_rev": rev}
-    if store.modify(job_id, change) is not None:
-        _count_save(who, job_id)
+    _save_project(who, job_id, change)
     if "refusal" in outcome:
         raise outcome["refusal"]
     if "rev" not in outcome:  # deleted meanwhile
@@ -6822,8 +6910,7 @@ def transcribe_span(job_id: str, payload: Any = Body(...),
                 return None
             outcome["doc"], outcome["rev"] = doc, rev
             return {"doc": doc, "doc_rev": rev}
-        if store.modify(job_id, change) is not None:
-            _count_save(who, job_id)
+        _save_project(who, job_id, change)
         if "refusal" in outcome:
             raise outcome["refusal"]
         if "rev" not in outcome:  # deleted meanwhile
@@ -6912,8 +6999,7 @@ def patch_job(job_id: str, payload: dict,
                     and not cur.doc_rev and style != cur.doc.get("style")):
                 out["doc"] = {**cur.doc, "style": style}
         return out or None
-    if store.modify(job_id, change) is not None:
-        _count_save(who, job_id)
+    _save_project(who, job_id, change)
     if refused:
         raise ApiRefusal(409, "not_editable", job_status=refused[0])
     return JSONResponse(get_owned_job(job_id, user, TRANSCRIPT).to_dict())
@@ -7729,6 +7815,7 @@ _CAPACITY_LIMITS: dict[str, Callable[[], Any]] = {
     "CLEO_UPLOAD_INITS_PER_HOUR": _init_limit,
     "CLEO_MAX_REQUESTS_PER_MIN": lambda: _plain(_requests_per_min()),
     "CLEO_SAVE_MB_PER_MIN": lambda: _plain(_save_mb_per_min()),
+    "CLEO_READ_MB_PER_MIN": lambda: _plain(_read_mb_per_min()),
     "CLEO_UPLOAD_ENTRY_TTL_S": _upload_entry_ttl_s,
     "CLEO_PROXY_CACHE_GB": lambda: _gb(_proxy_cache_limit()),
     "CLEO_UPLOAD_MODE": _upload_mode,
@@ -7825,7 +7912,9 @@ def capacity_report(now: float | None = None) -> dict[str, Any]:
             "requests": {"refused": _REQUESTS.refused,
                          "addresses": _REQUESTS.keys()},
             "saves": {"refused": _SAVES.refused + _SAVES_ALL.refused,
-                      "accounts": _SAVES.keys()}},
+                      "accounts": _SAVES.keys()},
+            "reads": {"refused": _READS.refused + _LINK_READS.refused,
+                      "accounts": _READS.keys()}},
         "limits": limits_in_effect(),
         "limit_scope": dict(_LIMIT_SCOPE),
         "refusals": {"by_code": by_code, "recent": recent},
@@ -9141,7 +9230,7 @@ def _save_edit_segments(job_id: str, payload: dict, user: User | None
     # Store under the guard so the request with the highest sequence
     # number is also the one whose segments end up in the store.
     with _EDIT_GUARD:
-        written = store.modify(job_id, _save) is not None
+        written = _save_project(who, job_id, _save) is not None
         if not (written or stale or unchanged):
             _refuse_ended(job_id)
             raise HTTPException(404, "job not found")
@@ -9149,8 +9238,6 @@ def _save_edit_segments(job_id: str, payload: dict, user: User | None
             raise ApiRefusal(409, "stale_rev", rev=_plain(stale["rev"]))
         seq = _EDIT_SEQ.get(job_id, 0) + 1
         _EDIT_SEQ[job_id] = seq
-    if written:
-        _count_save(who, job_id)
     return _SavedTimeline(seq, {**stored, **unchanged}.get("rev"),
                           revs is not None,
                           _job_preview_source(job), cleaned,
@@ -9229,10 +9316,8 @@ def post_phrases(job_id: str, payload: dict,
             _UNWRITTEN.note("phrases", job_id, stored, rev)
             return None
         return {"edited_phrases": cleaned, "edited_phrases_rev": rev}
-    if store.modify(job_id, _save) is None:
+    if _save_project(who, job_id, _save) is None:
         _refuse_ended(job_id)
-    else:
-        _count_save(who, job_id)
     if stale:
         return {"ok": True, "count": len(cleaned), "stale": True}
     return {"ok": True, "count": len(cleaned)}
@@ -9487,12 +9572,9 @@ def _save_recomputed_scenes(job_id: str, payload: dict, user: User | None
     # A new timeline, like a /edit-segments save: preview builds queued
     # for the one before are skipped (_rebuild_in_pool's seq check).
     with _EDIT_GUARD:
-        written = store.modify(job_id, _save) is not None
-        if not written:
+        if _save_project(who, job_id, _save) is None:
             _refuse_ended(job_id)
         _EDIT_SEQ[job_id] = _EDIT_SEQ.get(job_id, 0) + 1
-    if written:
-        _count_save(who, job_id)
     return _job_preview_source(job), new_segments
 
 
@@ -10326,11 +10408,10 @@ def save_social_caption(job_id: str, payload: dict,
     if not isinstance(text, str):
         raise HTTPException(400, "payload.text must be a string")
     text = text.replace("\r\n", "\n").strip()[:_SOCIAL_MAX_CHARS]
-    if store.modify(job.id, lambda cur: None
-                    if (cur.social_caption_edited or "") == text
-                    else {"social_caption_edited": text or None,
-                          "updated_at": cur.updated_at}) is not None:
-        _count_save(who, job_id)
+    _save_project(who, job.id, lambda cur: None
+                  if (cur.social_caption_edited or "") == text
+                  else {"social_caption_edited": text or None,
+                        "updated_at": cur.updated_at})
     return {"text": text}
 
 
@@ -10338,6 +10419,10 @@ def _caption_file(job_id: str, user: User | None, kind: str) -> Response:
     job = get_owned_job(job_id, user, transcript_but("export_captions.units"))
     if not job.export_captions:
         raise HTTPException(409, "requested format not ready")
+    # (Finding each word's place in the finished video takes as long as
+    # reading a thousand bytes more.)
+    _count_read(user, job_id,
+                1000 * len(job.export_captions.get("units") or ()))
     cues = exports.caption_cues(job.export_captions)
     body = exports.to_srt(cues) if kind == "srt" else exports.to_vtt(cues)
     name = exports.download_name(job.title or job.filename, "primary", None,

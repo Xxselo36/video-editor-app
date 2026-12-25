@@ -428,6 +428,7 @@ mit dem Secret `CLEO_ADMIN_TOKEN`; das Log zeigt nur Zahlen und Codes).
 | `LEAK?: …` | Upload-Plätze ohne Worker, älter als 10 min | verfallen nach `CLEO_UPLOAD_ENTRY_TTL_S` (2 h) von selbst |
 | „ceilings“: `requests: … refused` | so viele Anfragen kamen von einer Adresse über `CLEO_MAX_REQUESTS_PER_MIN` (seit dem letzten Neustart des Backends) | 0 ist normal. Viele, und eine Schule oder Firma nutzt die App: Wert anheben (DEPLOY.md 9.5). Sonst nichts tun, dafür ist die Grenze da |
 | „ceilings“: `saves: … refused` | ein Konto (oder alle zusammen) hat mehr gespeichert als `CLEO_SAVE_MB_PER_MIN` erlaubt; der Editor speichert es kurz danach | 0 ist normal. Kommt es öfter vor und beschwert sich jemand: Wert anheben |
+| „ceilings“: `reads: … refused` | ein Konto hat in einer Minute mehr aus seinen Projekten gelesen als `CLEO_READ_MB_PER_MIN` erlaubt; die App wartet und fragt von selbst noch einmal | 0 ist normal. Kommt es öfter vor und beschwert sich jemand: Wert anheben. Sonst nichts tun |
 | „the visitor's address“: `fine: …` | Railway trägt die echte Adresse des Besuchers ein. Dafür schickt der Check eine erfundene mit und sieht nach, welche beim Backend ankommt | nichts |
 | `ADDRESS: …` | die Adresse, die das Backend sieht, ist nicht die, die Railway eintragen soll | melden: das Backend muss sie dann anders lesen (`visitor` in `backend/limits.py`, `_client_ip` in `backend/main.py`) |
 

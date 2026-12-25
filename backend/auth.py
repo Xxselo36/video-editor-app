@@ -70,7 +70,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 from fastapi import HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
@@ -101,11 +101,14 @@ class User:
     token's claim (normally absent; never trusted for access) or test
     auth's `email=`. `email_verified`: True only for test auth's address
     (backend/identity.py takes it as the verified one); None otherwise —
-    the access decisions read the Clerk Backend API's answer instead."""
+    the access decisions read the Clerk Backend API's answer instead.
+    `by_link`: known by a project's own token alone (download_user), which
+    may be anybody its owner gave the address of a file to."""
     id: str
     email: str | None = None
     is_service: bool = False
     email_verified: bool | None = None
+    by_link: bool = False
 
 
 SERVICE_USER = User(id="svc:admin", is_service=True)
@@ -564,7 +567,7 @@ def _media_token_user(request: Request,
     user_id = verify_media_token(token, job_id=job_id)
     if user_id is None:
         raise _auth_required()
-    return User(id=user_id)
+    return User(id=user_id, by_link=verify_media_token(token) is None)
 
 
 # ── job ownership ────────────────────────────────────────────────────
@@ -610,15 +613,19 @@ def anon_claims_open(now: float | None = None) -> bool:
 
 
 def get_owned_job(job_id: str, user: User | None,
-                  without: Iterable[str] = ()) -> Job:
+                  without: Iterable[str] = (),
+                  read: Callable[[Job], None] | None = None) -> Job:
     """The job if `user` may see it, else 404 (same as a missing job, so
     ids of other people's projects don't leak). Beta jobs without an
     owner are claimed by the first signed-in user who opens them — the
     job id was the only key to them until now — while anon_claims_open().
-    `without`: what of it needn't be read (jobs.TRANSCRIPT)."""
+    `without`: what of it needn't be read (jobs.TRANSCRIPT). `read` is
+    told of the job that was read, also if it isn't the user's."""
     job = store.get(job_id, without)
     if job is None:
         raise HTTPException(404, "job not found")
+    if read is not None:
+        read(job)
     if user is None or user.is_service:
         return job
     if job.owner_id is None:
