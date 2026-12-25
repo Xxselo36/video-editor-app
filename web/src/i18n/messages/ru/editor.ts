@@ -200,7 +200,7 @@ export const ruEditor: Partial<Record<EditorKey, string>> = {
   "editor.text.spanRetryTip": "Распознать этот фрагмент заново",
   "editor.text.spanLater": "Пока без текста · Повторим позже",
   "editor.text.spanUntil": "Нет текста до {time}",
-  "editor.text.spanLaterTip": "Сейчас текст добавить нельзя. Редактор сам попробует позже. Нажми, чтобы попробовать сейчас.",
+  "editor.text.spanLaterTip": "Сейчас текст добавить нельзя. Редактор сам попробует позже. Нажмите, чтобы попробовать сейчас.",
   "editor.caption.fontLoading": "Загрузка шрифта…",
   "editor.caption.ownTip": "Свой размер или положение",
   "editor.style.recommended": "Рекомендуем для вашего видео",
