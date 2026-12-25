@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cutRange } from "@/features/editor/state/cuts";
-import { buildPlan, clipFrames, clipStill, EditPlayer, fadeLevel, jumpNow, locate, nextInSource, rateOfGaps, seekRampLevel, type PlaySeg } from "@/lib/editPlayback";
+import { buildPlan, clipFrames, clipStill, EditPlayer, fadeLevel, jumpNow, locate, nextInSource, rateOfGaps, seekRampLevel, soundsRight, type PlaySeg } from "@/lib/editPlayback";
 
 const seg = (id: string, start: number, end: number, extra: Partial<PlaySeg> = {}): PlaySeg => ({
   id,
@@ -11,6 +11,33 @@ const seg = (id: string, start: number, end: number, extra: Partial<PlaySeg> = {
   fadeIn: 0,
   fadeOut: 0,
   ...extra,
+});
+
+describe("soundsRight: volumes a player here can play", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const device = (settable: boolean) => {
+    let volume = 1;
+    vi.stubGlobal("document", {
+      createElement: () => ({
+        get volume() {
+          return volume;
+        },
+        set volume(x: number) {
+          if (settable) volume = x;
+        },
+      }),
+    });
+  };
+  it("an iPhone's: all or nothing", () => {
+    device(false);
+    expect(soundsRight([{ volume: 0 }, {}, { volume: 1 }])).toBe(true);
+    expect(soundsRight([{}, { volume: 0.3 }])).toBe(false);
+    expect(soundsRight([{ volume: 2 }])).toBe(false);
+  });
+  it("any other's: all of them", () => {
+    device(true);
+    expect(soundsRight([{}, { volume: 0.3 }, { volume: 2 }])).toBe(true);
+  });
 });
 
 describe("buildPlan", () => {
@@ -2008,6 +2035,23 @@ describe("EditPlayer joins: no cut frame, ever (wordcuts10-flash-frames)", { tim
     // full volume in A (once its landing's ramp is up) until just before
     expect(f.volumes.filter((x) => x.at <= jump.at && x.pos > 1.3 && x.pos < 59 / 30 - 0.03).every((x) => x.value === 1)).toBe(true);
     expect(f.volumes.filter((x) => x.at > jump.at).at(-1)?.value).toBe(1);
+  });
+
+  it("a clip turned up to 200 %: it plays at 100 % (more no element can), the others at half", async () => {
+    const f = framedVideo(0);
+    const p = new EditPlayer(f.v, { fps: 30 });
+    const plan = (up: number) =>
+      buildPlan([{ id: "a", start: 1, end: 2 }, { id: "b", start: 4, end: 5, volume: up }, { id: "c", start: 7, end: 8, volume: 0.5 }], 10);
+    const at = async (t: number, id: string) => {
+      p.seek(t, id);
+      await vi.advanceTimersByTimeAsync(100);
+      return f.v.volume;
+    };
+    p.setPlan(plan(2));
+    expect([await at(1.5, "a"), await at(4.5, "b"), await at(7.5, "c")]).toEqual([0.5, 1, 0.25]);
+    p.setPlan(plan(1));
+    expect([await at(1.5, "a"), await at(4.5, "b"), await at(7.5, "c")]).toEqual([1, 1, 0.5]);
+    p.destroy();
   });
 
   it("iOS (volume read-only): never muted at a join", async () => {

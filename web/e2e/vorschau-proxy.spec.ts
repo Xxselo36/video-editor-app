@@ -228,4 +228,25 @@ test.describe("the Vorschau plays the proxy", TAG, () => {
     await expect.poll(() => video(page).evaluate((v) => (v as HTMLVideoElement).currentTime), { timeout: 15_000 }).toBeGreaterThan(0.5);
     expect(posts).toEqual([]);
   });
+
+  test("an iPhone can't turn a video down: an edit with a quieter clip plays as the server's preview there, a muted one doesn't need it", async ({
+    page,
+    stub,
+  }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(HTMLMediaElement.prototype, "volume", { configurable: true, get: () => 1, set: () => {} });
+    });
+    const muted = await stub.seed("review_speech", FAST);
+    await store(stub, muted.id, [{ start: 2, end: 4, volume: 0 }, { start: 5, end: 7 }]);
+    const posts = previewPosts(page, muted.id);
+    await openVorschau(page, muted.id);
+    await expect(video(page)).toHaveAttribute("src", /\/proxy-video/);
+    await expect.poll(() => video(page).evaluate((v) => (v as HTMLVideoElement).readyState), { timeout: 20_000 }).toBeGreaterThanOrEqual(1);
+    expect(posts).toEqual([]);
+    const quiet = await stub.seed("review_speech", FAST);
+    await store(stub, quiet.id, [{ start: 2, end: 4, volume: 0.3 }, { start: 5, end: 7 }]);
+    await openVorschau(page, quiet.id);
+    await expect(video(page)).toHaveAttribute("src", /preview-video\?v=\d+$/, { timeout: 45_000 });
+    await expect(page.getByTestId("preview-frame")).not.toHaveAttribute("data-held", /.*/, { timeout: 15_000 });
+  });
 });

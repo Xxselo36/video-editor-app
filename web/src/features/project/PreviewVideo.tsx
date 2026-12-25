@@ -11,9 +11,10 @@
  *   in the editor is there at once, and one stored meanwhile (another
  *   device) comes in as it plays.
  * - The way out, for a job without a proxy this player can play
- *   (proxyPlays.ts playsProxy) or one that failed here (`onProxyFailed`:
- *   useJobPoll then asks for it): the server's cut of the stored timeline
- *   (GET /preview-video?v=, no captions).
+ *   (proxyPlays.ts playsProxy), one that failed here, or clips with volumes
+ *   an iPhone can't give them (soundsRight; `onProxyFailed`: useJobPoll
+ *   then asks for it): the server's cut of the stored timeline (GET
+ *   /preview-video?v=, no captions).
  * - A file that doesn't load is tried again by itself (lib/videoRetry);
  *   meanwhile the frame is busy and says so.
  * - Captions (player.ts previewCaptions): the doc as the editor shows it
@@ -45,7 +46,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLang, useT } from "@/i18n";
 import { mediaUrl, useMediaUrl } from "@/lib/api";
-import { buildPlan, EditPlayer, serverAnswers } from "@/lib/editPlayback";
+import { buildPlan, EditPlayer, serverAnswers, soundsRight } from "@/lib/editPlayback";
 import { audioWarningText } from "@/lib/errors";
 import { useIsDesktop } from "@/lib/useIsDesktop";
 import { retryVideo, type VideoRetry } from "@/lib/videoRetry";
@@ -161,6 +162,9 @@ export default function PreviewVideo({
   const editSegs = useMemo(() => editSegsOf(JSON.parse(segsJson) as SavedSeg[]), [segsJson]);
   const duration = job.duration ?? 0;
   const removed = useMemo(() => removedOf(editSegs, duration), [editSegs, duration]);
+  useEffect(() => {
+    if (wantsProxy && !soundsRight(editSegs)) onProxyFailed();
+  }, [wantsProxy, editSegs, onProxyFailed]);
   const segs = shown?.segs ?? NO_SEGS;
   const toSource = useCallback(
     (time: number) => videoToSource(time, onProxy ? "proxy" : "preview", segs, duration),

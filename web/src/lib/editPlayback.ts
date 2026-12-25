@@ -9,8 +9,10 @@
  *   - reordering: the same seek, backwards or forwards
  *   - speed:     element.playbackRate per clip (pitch preserved)
  *   - volume:    element.volume per clip, fades as linear ramps each
- *                frame (the element can't go above 100 %; iOS Safari
- *                ignores element volume, so there only "mute" works)
+ *                frame (the element can't go above 100 %: with a clip
+ *                turned up beyond it the others play that much quieter;
+ *                iOS Safari ignores element volume, so there only "mute"
+ *                works: soundsRight)
  *   - fades:     also shown as a black overlay while playing
  *
  * Why one <video> and seek-ahead instead of a second hidden <video> for
@@ -570,6 +572,15 @@ async function ask(url: string, timeoutMs: number): Promise<Response | null> {
   }
 }
 
+/** Can a player here (EditPlayer) give the clips their volumes? Not where a
+ *  page can't set a video's volume (iOS), unless none has one of its own. */
+export function soundsRight(segs: readonly { volume?: number }[]): boolean {
+  if (segs.every(({ volume = 1 }) => volume === 1 || volume === 0)) return true;
+  const v = document.createElement("video");
+  v.volume = 0.5;
+  return v.volume === 0.5;
+}
+
 export type EditPlayerOptions = {
   /** The clip now playing (by id), when it changes. */
   onSegment?: (id: string | null) => void;
@@ -617,6 +628,8 @@ export class EditPlayer {
   private masterRate = 1;
   private gain = 1;
   private volumeWritable = true;
+  /** The volume of the loudest clip, at least 1: what plays at 100 %. */
+  private loudest = 1;
   private applied: { volume: number; muted: boolean; rate: number };
   private fadeOpacity = 0;
   private onSegment?: (id: string | null) => void;
@@ -813,6 +826,7 @@ export class EditPlayer {
   setPlan(plan: PlaySeg[]): void {
     const old = this.plan;
     this.plan = plan;
+    this.loudest = Math.max(1, ...plan.map((s) => s.volume));
     this.disarm();
     this.jump = null;
     if (!plan.length) {
@@ -2152,7 +2166,7 @@ export class EditPlayer {
       this.onVolume();
     }
     const fade = fadeLevel(seg, t);
-    const g = seg.volume * fade;
+    const g = (seg.volume * fade) / this.loudest;
     this.gain = g;
     const muted = this.userMuted || g <= 0.001;
     if (v.muted !== muted) v.muted = muted;
