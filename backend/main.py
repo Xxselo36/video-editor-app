@@ -6245,7 +6245,7 @@ def _in_turn(known: Callable[..., Any]) -> list:
 _IN_TURN = _in_turn(current_user)
 
 
-@app.get("/jobs", dependencies=_IN_TURN)
+@app.get("/jobs", dependencies=_in_turn(require_user))
 def list_jobs(request: Request, fields: str = "",
               user: User = Depends(require_user)):
     """The caller's projects, newest first — all of them: the Projects
