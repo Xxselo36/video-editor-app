@@ -455,7 +455,12 @@ class Own:
             **{**common, "language": language})
         # (over music and noise it repeats itself, and says it heard nobody;
         # the service leaves out more: backend/modal_ears.py _new)
-        more = heard_words(s for s in segs if s.no_speech_prob < 0.6)
+        more = [{**w, "again": [round(float(x), 3) for x in (
+                    s.no_speech_prob, s.avg_logprob,
+                    max(min(s.end, c["end"]) - max(s.start, c["start"])
+                        for c in clips))]}
+                for s in segs if s.no_speech_prob < 0.6
+                for w in heard_words([s])]
         print(f"   again: {len(clips)} clips, "
               f"{sum(c['end'] - c['start'] for c in clips):.1f} s, "
               f"{len(more)} words", flush=True)
