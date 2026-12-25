@@ -5,8 +5,8 @@ API box (Railway) needs no disk for it.
 
   1. Fetch the upload (`source_key`, R2) into the container's own disk.
   2. pipeline.analyze_only — the very function the local executor runs:
-     normalize (mezz + proxy), SmartCam, loudness / peaks, Groq
-     transcription, the Claude steps, cut preview (not with proxy
+     normalize (mezz + proxy), SmartCam, loudness / peaks, the
+     transcription (backend/ears.py: Groq, or our own on a GPU), the Claude steps, cut preview (not with proxy
      playback: CLEO_PROXY_VIDEO comes with the call), poster, CJK font
      subsets, filmstrip.
   3. Store everything under the job's keys through
@@ -66,7 +66,8 @@ CHANNEL = "cleocuts-analyze"
 # analysis makes no first preview (pipeline.first_preview_wanted).
 FORWARD_ENV = ("CLEO_DISFLUENT_PROMPT", "CLEO_SUSTAINED_VOWEL_CUTS",
                "CLEO_GROQ_MAX_RETRY_WAIT", "CLEO_GROQ_DEBUG",
-               "CLEO_CAPTION_PRESETS_LIVE", "CLEO_PROXY_VIDEO")
+               "CLEO_CAPTION_PRESETS_LIVE", "CLEO_PROXY_VIDEO",
+               "CLEO_EARS")
 # The result keys of analyze_only that are local paths (stored, then
 # gone with the container) — everything else goes back to the API.
 LOCAL_PATH_KEYS = ("normalized_path", "preview_path", "peaks_path",

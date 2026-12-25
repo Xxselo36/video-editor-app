@@ -3,6 +3,7 @@ import { H, LegalPage, LegalTitle, Mail, Ul } from "@/components/legal/LegalPage
 import {
   BACKUP_KEEP_DAYS,
   EVENTS_KEEP_DAYS,
+  MODAL_KEEP_DAYS,
   OPERATOR,
   PROCESSORS,
   SERVER_LOG_KEEP_DAYS,
@@ -264,7 +265,9 @@ const German = (
       Die Verarbeitungsstatistik{AUTH_ENABLED && ", die Verarbeitungskosten je Konto"} und deine Antworten auf die Frage nach dem Export werden nach {EVENTS_KEEP_DAYS}{" "}
       Tagen gelöscht, auch wenn du das Projekt{AUTH_ENABLED && " oder dein Konto"} vorher löschst.
       {AUTH_ENABLED && " Löschst du dein Konto, steht bei den Kosten nicht mehr, von wem sie sind."} Server-Logs löschen unsere
-      Hosting-Anbieter automatisch, spätestens nach {SERVER_LOG_KEEP_DAYS} Tagen. Unsere Datenbank sichern wir jede Nacht. Was
+      Hosting-Anbieter automatisch, spätestens nach {SERVER_LOG_KEEP_DAYS} Tagen. Den Ton für die Spracherkennung und
+      das Transkript kann Modal nach dem Rechnen noch bis zu {MODAL_KEEP_DAYS} Tage verschlüsselt aufheben und löscht
+      sie dann. Unsere Datenbank sichern wir jede Nacht. Was
       wir aus ihr löschen, steht noch bis zu {BACKUP_KEEP_DAYS} Tage in diesen Sicherungskopien und wird dann
       auch dort gelöscht; Videos sind darin nicht enthalten.
     </p>
@@ -529,7 +532,9 @@ const English = (
       The processing statistics{AUTH_ENABLED && ", the processing costs per account"} and your answers to the question after an export are deleted after{" "}
       {EVENTS_KEEP_DAYS}{" "}days, even if you delete the project{AUTH_ENABLED && " or your account"} before.
       {AUTH_ENABLED && " Once you delete your account, the costs no longer say whose they are."} Our hosting providers delete server
-      logs automatically, after {SERVER_LOG_KEEP_DAYS} days at the latest. We back up our database every night.
+      logs automatically, after {SERVER_LOG_KEEP_DAYS} days at the latest. Modal can keep the sound for the speech
+      recognition and the transcript, encrypted, for up to {MODAL_KEEP_DAYS} days after computing, and then deletes
+      them. We back up our database every night.
       Whatever we delete from it stays in these backups for up to {BACKUP_KEEP_DAYS} days and is then deleted
       there too; they contain no videos.
     </p>

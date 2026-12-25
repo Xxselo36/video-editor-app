@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       steps:
-        description: Which steps, comma-separated (commands, long, cleanup, hooks, social); or only limits (what our accounts at Groq and Anthropic allow); or only ears (speech recognition, Groq's beside our own)
+        description: Which steps, comma-separated (commands, long, cleanup, hooks, social); or only limits (what our accounts at Groq and Anthropic allow); or only ears (speech recognition, Groq's beside our own); or ears --service (Groq's beside our own that is deployed)
         required: false
         default: 'commands,long,cleanup,hooks,social'
       repeat:

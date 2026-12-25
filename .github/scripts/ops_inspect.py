@@ -357,6 +357,10 @@ def analyses(w) -> list[str]:
     lines.append(f"  analyses run on {where.get(w.get('ingest'), safe(w.get('ingest')))}; "
                  f"task queue {safe(w.get('queue'))}: {safe(w.get('running_ingest'))} "
                  f"at once, up to {safe(w.get('max_queue'))} waiting")
+    if w.get("speech"):     # backend/ears.py
+        who = {"groq": "Groq", "own": "our own (cleocuts-ears), Groq as the reserve"}
+        lines.append("  speech recognition: "
+                     f"{who.get(w['speech'], safe(w['speech']))}")
     return lines
 
 

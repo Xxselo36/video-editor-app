@@ -63,9 +63,16 @@ _CLEO_VARIANTS = [
 ]
 
 
+# How a softly spoken "Cleo" is written in German. A first name as well, so
+# it counts with the command word as taught only ("Theo cut.", never "Theo,
+# gut."): the first of every list below.
+NAME_VARIANTS = ["theo", "teo"]
+
+
 def _combos(command_variants: list[str]) -> list[str]:
     """Build 'cleo <cmd>' for every Cleo-variant × command-variant."""
-    return [f"{c} {cmd}" for c in _CLEO_VARIANTS for cmd in command_variants]
+    return ([f"{c} {cmd}" for c in _CLEO_VARIANTS for cmd in command_variants]
+            + [f"{c} {command_variants[0]}" for c in NAME_VARIANTS])
 
 
 # Bilingual command set — English and German phrases both accepted so

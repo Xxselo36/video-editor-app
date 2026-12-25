@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, NamedTuple
 
-from backend import errors, length_cap
+from backend import ears, errors, length_cap
 from src.ffmpeg_utils import (
     BT709_TV_ARGS,
     BT709_TV_TAGS,
@@ -2767,13 +2767,22 @@ def analyze_only(
     def _normalize_progress(share: float | None) -> None:
         if share is not None:
             norm_done[0] = max(norm_done[0], min(1.0, max(0.0, share)))
+            if not smartcam:
+                listener.mezz_written(norm_done[0])
         _stage("analyze.normalize", round(3 + (norm_to - 3) * norm_done[0], 1))
 
+    # Who writes down what is said (backend/ears.py): it wakes a machine of
+    # its own when the mezz, and with it the sound, is nearly there.
+    listener = ears.Listener(settings.get("_ears"))
+    if listener.engine == "own":
+        listener.seconds = _expected_seconds(input_path, max_seconds) or 0.0
+    norm_t0 = time.monotonic()
     has_proxy = _normalize_orientation(
         input_path, normalized_path, max_seconds=max_seconds,
         proxy_path=None if smartcam else proxy_path,
         cfr_rate=cfr_rate, streams=streams, progress=_normalize_progress,
     )
+    norm_s = time.monotonic() - norm_t0
     warnings = list(audio_precheck.get("warnings", []))
     if _ends_early(input_path, normalized_path, max_seconds):
         warnings.append("video_incomplete")
@@ -2851,6 +2860,8 @@ def analyze_only(
                     print("[smartcam] reframe and centre crop failed — "
                           "falling back to source", flush=True)
         _stage("analyze.smartcam", 9, "Preparing preview…")
+        # (The proxy alone takes about half as long as the normalize did.)
+        listener.mezz_in(norm_s / 2)
         _make_proxy(normalized_path, proxy_path)
 
     mezz_fps: float | None = cfr_fps
@@ -2885,10 +2896,12 @@ def analyze_only(
     audio_thread.start()
 
     _stage("analyze.transcribe", 10)
+    listener.mezz_in(0.0)
     # What each analysis pass cut, so every cut range gets its reason
     # (backend/cut_kinds.py, UX10).
     cut_log: list = []
-    with _spoken_language(settings.get("spoken_language")):
+    with (_spoken_language(settings.get("spoken_language")),
+          ears.listening(listener)):
         result = analyze_video(
             video_path=normalized_path,
             whisper_model=whisper_model,

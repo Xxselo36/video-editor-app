@@ -1,6 +1,11 @@
 """ears_compare.py on Modal: Groq's key and the GPUs are there.
 
     modal run .github/scripts/ears_compare_modal.py
+    modal run .github/scripts/ears_compare_modal.py --service
+
+With --service our own is the one that is deployed (backend/modal_ears.py),
+asked as an analysis and the editor ask it (backend/ears.py): what goes in
+and comes out there is what a video gets.
 
 An app of its own that ends with the run (nothing is deployed, the render
 app is not touched). Used by .github/workflows/llm-compare.yml (steps
@@ -135,8 +140,53 @@ def listen(recs: list[dict], modes: list[str], sent: float) -> dict:
     return out
 
 
+@app.function(image=maker, cpu=2.0, memory=4096, timeout=1500,
+              max_containers=7)
+def ask_service(rec: dict) -> list[dict]:
+    """The words our deployed speech recognition gives an analysis, and how
+    long a passage of 12 s takes, with a machine and without one."""
+    import sys
+    import tempfile
+    import time
+    sys.path[:0] = [SCRIPTS, "/app"]
+    import ears_compare as ears
+    from backend import costs
+    from backend.ears import Listener, _ours
+    sound = ears._wav(rec["audio"])
+    english = f"{ears.WAKE} {ears.DIS_EN}"
+
+    def ask(x, listener, prompts) -> tuple[dict, float, dict]:
+        with tempfile.NamedTemporaryFile(suffix=".wav") as f:
+            f.write(ears.wav_bytes(x))
+            f.flush()
+            t = time.monotonic()
+            with costs.collecting({}) as paid:
+                # (not transcribe(): Groq must not hide a failure here)
+                got = _ours(listener, f.name, *prompts)
+            return got, time.monotonic() - t, paid
+    got, took, paid = ask(sound, Listener("own"), (ears.PROMPT, english))
+    words = ears.flat(got["segments"])
+    print(ears.line("service", rec, ears.measure(rec, words),
+                    got["language"], took), flush=True)
+    groq = rec["heard"].get("groq auto")
+    if groq:
+        print(f"{rec['name']:<12} beside groq: {ears.beside(groq, words)}",
+              flush=True)
+    times = []
+    for _ in range(2):
+        some, s, more = ask(sound[:ears.RATE * 12],
+                            Listener("own", passage=True), (None, None))
+        times.append(f"{s:.1f} s ({len(ears.flat(some['segments']))} words)")
+        paid["ears_now_s"] = paid.get("ears_now_s", 0) + more["ears_s"]
+    print(f"{rec['name']:<12} a passage: {', then '.join(times)}; paid: "
+          f"{paid['ears_s']:.0f} s and {paid['ears_now_s']:.0f} s of a GPU",
+          flush=True)
+    return words
+
+
 @app.local_entrypoint()
-def main(modes: str = MODES, groq: str = GROQ, only: str = "") -> None:
+def main(modes: str = MODES, groq: str = GROQ, only: str = "",
+         service: bool = False) -> None:
     import json
     import os
     import time
@@ -145,7 +195,10 @@ def main(modes: str = MODES, groq: str = GROQ, only: str = "") -> None:
     names = ([(n.partition(":")[0], float(n.partition(":")[2] or known.get(n, 3)))
               for n in only.split(",")] if only else RECORDINGS)
     recs = list(record.starmap([(n, m, groq) for n, m in names]))
-    ways = modes.split(",")
+    if service:
+        for rec, words in zip(recs, ask_service.map(recs)):
+            rec["heard"]["service"] = words
+    ways = [] if service else modes.split(",")
     parts = [ways[i::2] for i in range(2) if ways[i::2]]
     jobs = [listen.spawn(recs, part, time.time()) for part in parts]
     for job in jobs:

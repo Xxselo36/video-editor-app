@@ -44,7 +44,10 @@ _CLEO_VT_VARIANTS = [
 
 
 def _vt_combos(command_variants: list[str]) -> list[str]:
-    return [f"{c} {cmd}" for c in _CLEO_VT_VARIANTS for cmd in command_variants]
+    # (NAME_VARIANTS: "Theo stop." with the first, the taught word only)
+    from src.scene_triggers import NAME_VARIANTS
+    return ([f"{c} {cmd}" for c in _CLEO_VT_VARIANTS for cmd in command_variants]
+            + [f"{c} {command_variants[0]}" for c in NAME_VARIANTS])
 
 
 DEFAULT_CUT_KEYWORDS = _vt_combos([
