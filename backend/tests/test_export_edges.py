@@ -254,8 +254,8 @@ def test_a_timeline_save_cant_slip_into_an_export(
     real = M.get_owned_job
     started: list[int] = []
 
-    def read_then_exported(job_id, user):
-        got = real(job_id, user)
+    def read_then_exported(*args):
+        got = real(*args)
         if not started:
             started.append(0)
             started[0] = _post(client, job.id, h).status_code

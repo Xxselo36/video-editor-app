@@ -316,6 +316,24 @@ def test_the_first_request_waits_for_the_build(client, monkeypatch, first_builds
     assert _is(r, 1)
 
 
+def test_nothing_is_read_while_the_build_runs(client, monkeypatch,
+                                              first_builds):
+    """It may take a minute: the project is looked at again when it is
+    over."""
+    job = _proxy_job_without_preview(monkeypatch)
+    gate = first_builds["gate"] = threading.Event()
+    real, meanwhile = store.get, []
+
+    def get(*a, **kw):
+        if first_builds["started"].is_set() and not gate.is_set():
+            meanwhile.append(a)
+        return real(*a, **kw)
+    monkeypatch.setattr(store, "get", get)
+    threading.Timer(0.9, gate.set).start()
+    assert _is(_get(client, job.id), 1)
+    assert meanwhile == []
+
+
 def test_concurrent_requests_share_one_build(client, monkeypatch, first_builds):
     """iOS Safari asks for a media src in several range requests."""
     job = _proxy_job_without_preview(monkeypatch)

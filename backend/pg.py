@@ -924,10 +924,12 @@ def dump_job(job: Job) -> str:
     return to_json(d)
 
 
-def load_job(text: str) -> Job:
+def load_job(text: str, parts: dict[str, str | None] | None = None) -> Job:
+    """`parts`: fields that came apart from the others (PgJobStore.get)."""
     d = from_json(text)
     if not isinstance(d, dict):
         raise ValueError("job data is not a JSON object")
+    d.update((k, from_json(v)) for k, v in (parts or {}).items() if v)
     for k in _NESTED_FIELDS - _JSON_FIELDS:  # (job_from_dict does those)
         if isinstance(d.get(k), str):
             d[k] = json.loads(d[k])
@@ -1021,9 +1023,10 @@ class PgJobStore:
                 job.queue_position = pos
         return job
 
-    def _load(self, job_id: str, text: str) -> Job | None:
+    def _load(self, job_id: str, text: str,
+              parts: dict[str, str | None] | None = None) -> Job | None:
         try:
-            return load_job(text)
+            return load_job(text, parts)
         except Exception as e:
             print(f"[jobstore] deserialize failed for {job_id}: {e}",
                   flush=True)
@@ -1087,15 +1090,26 @@ class PgJobStore:
         except Exception:
             return None
 
-    def get(self, job_id: str) -> Job | None:
+    def get(self, job_id: str, without: Iterable[str] = ()) -> Job | None:
+        """backend.jobs.JobStore.get: what is left out stays in the
+        database. A field that is read in part comes in a column of its own,
+        and the row is unpacked once for all of them (the inner SELECT):
+        both are what makes it quick."""
         if not _is_id(job_id):
             return None
+        named = [name.partition(".")[::2] for name in without]
+        parts = {field: part for field, part in named if part}
+        columns = "".join(f", nullif(data->'{field}', 'null') - '{part}'"
+                          for field, part in parts.items())
         with self._db.connection() as conn:
-            row = conn.execute("SELECT data FROM jobs WHERE id = %s",
-                               (job_id,)).fetchone()
+            row = conn.execute(
+                f"SELECT data - %s::text[]{columns} FROM (SELECT data || '{{}}' "
+                "AS data FROM jobs WHERE id = %s OFFSET 0) AS job",
+                ([field for field, _ in named], job_id)).fetchone()
         if row is None:
             return None
-        return self._with_position(self._load(job_id, row[0]))
+        return self._with_position(
+            self._load(job_id, row[0], dict(zip(parts, row[1:]))))
 
     def update(self, job_id: str, **fields_to_update: Any) -> None:
         self._write(job_id, None, fields_to_update)

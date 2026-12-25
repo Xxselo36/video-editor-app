@@ -70,7 +70,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Iterable
 
 from fastapi import HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
@@ -609,12 +609,14 @@ def anon_claims_open(now: float | None = None) -> bool:
     return (time.time() if now is None else now) < until
 
 
-def get_owned_job(job_id: str, user: User | None) -> Job:
+def get_owned_job(job_id: str, user: User | None,
+                  without: Iterable[str] = ()) -> Job:
     """The job if `user` may see it, else 404 (same as a missing job, so
     ids of other people's projects don't leak). Beta jobs without an
     owner are claimed by the first signed-in user who opens them — the
-    job id was the only key to them until now — while anon_claims_open()."""
-    job = store.get(job_id)
+    job id was the only key to them until now — while anon_claims_open().
+    `without`: what of it needn't be read (jobs.TRANSCRIPT)."""
+    job = store.get(job_id, without)
     if job is None:
         raise HTTPException(404, "job not found")
     if user is None or user.is_service:

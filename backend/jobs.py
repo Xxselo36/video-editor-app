@@ -23,7 +23,7 @@ import threading
 import time
 import uuid
 from contextlib import contextmanager
-from dataclasses import MISSING, asdict, dataclass, field, fields
+from dataclasses import MISSING, dataclass, field, fields
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Literal, NamedTuple
 
@@ -1167,7 +1167,8 @@ def job_to_dict(job: Job) -> dict[str, Any]:
     of structured fields): its fields plus the unknown keys it was read
     with (job._extras), unchanged — a later release's fields survive
     this code rewriting the row."""
-    d = asdict(job)
+    # (Not asdict: that copies every word on its way to being written.)
+    d = {f.name: getattr(job, f.name) for f in fields(job)}
     extras = d.pop(_EXTRAS, None) or {}
     # Stored only once set: rows written without the task queue keep
     # exactly the keys they had before WP4.
@@ -1190,6 +1191,18 @@ SCAN_DROP = tuple(k for k in SUMMARY_DROP
                   if k not in ("settings", "segments", "costs"))
 # How many projects one query of scan() reads.
 SCAN_ROWS = 200
+
+# Nearly all of one project is its words and captions, as they were said,
+# as they are edited and as an export drew them: 2.6 MB of an hour's talk,
+# 0.1 MB without them. get(without=…) leaves them out for whoever doesn't
+# need them; "doc.words" are those of `doc`, whose style and format stay.
+TRANSCRIPT = ("subtitles", "doc.words", "edited_phrases", "render_doc",
+              "export_captions.units", "spec.export_captions")
+
+
+def transcript_but(*needed: str) -> tuple[str, ...]:
+    """TRANSCRIPT without the parts somebody needs."""
+    return tuple(k for k in TRANSCRIPT if k not in needed)
 
 
 def _list_key(job: Job) -> tuple[bool, float, str]:
@@ -1321,7 +1334,10 @@ class JobStore:
             return None
         return self._with_position(job)
 
-    def get(self, job_id: str) -> Job | None:
+    def get(self, job_id: str, without: Iterable[str] = ()) -> Job | None:
+        """The job; `without`: the fields, or parts of a field ("doc.words"),
+        that aren't read (TRANSCRIPT). Such a one is not to be written
+        back."""
         with self._lock:
             row = self._conn.execute(
                 "SELECT data FROM jobs WHERE id = ?", (job_id,)
@@ -1329,7 +1345,14 @@ class JobStore:
         if row is None:
             return None
         try:
-            job = self._deserialize(row["data"])
+            d = json.loads(row["data"])
+            for name in without:
+                field, _, part = name.partition(".")
+                if not part:
+                    d.pop(field, None)
+                elif isinstance(d.get(field), dict):
+                    d[field].pop(part, None)
+            job = job_from_dict(d)
         except Exception as e:
             print(f"[jobstore] deserialize failed for {job_id}: {e}",
                   flush=True)
