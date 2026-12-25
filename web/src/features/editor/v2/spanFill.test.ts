@@ -7,7 +7,7 @@ import { DocSaver, type PatchBody } from "@/features/editor/state/docSave";
 import { createDocStore } from "@/features/editor/state/store";
 import type { Piece } from "@/features/editor/state/cuts";
 import type { EditorSeg } from "@/features/editor/timeline/mechanics";
-import { spanRefusal, type SpanResult } from "./useDocSession";
+import { askSpan, spanRefusal, type SpanResult } from "./useDocSession";
 import {
   addedRanges,
   coalesceSpans,
@@ -421,6 +421,67 @@ describe("spanRefusal: what the server's no to a passage means", () => {
     expect(no(404, null)).toBe("error");
     expect(no(503, "soon")).toBe("error");
     expect(spanRefusal(new Response(null, { status: 429 }), null)).toBe("error");
+  });
+});
+
+describe("askSpan: a passage whose answer got lost", () => {
+  const span = { start: 2, end: 4, base_rev: 0, rev: 7 };
+
+  it("is asked for once more, as it was: the edit typed meanwhile is saved on top, no false conflict", async () => {
+    const doc = docOf([w("w1", 0, 1), w("w2", 5, 6)]);
+    const srv = { rev: 0, words: doc.words, calls: 0 };
+    // the server's rule (backend/span_transcribe.py): stored once, answered again
+    const ask = async (_p: string, init: RequestInit) => {
+      const b = JSON.parse(String(init.body)) as typeof span;
+      srv.calls++;
+      if (srv.rev !== b.rev) {
+        srv.rev = b.rev;
+        srv.words = mergeWords(srv.words, [w("t2100", 2.1, 2.4)], []);
+        throw new TypeError("Load failed");
+      }
+      return new Response(JSON.stringify({ words: [w("t2100", 2.1, 2.4)], rev: b.rev, changed: true }));
+    };
+    const timers: (() => void)[] = [];
+    const saver = new DocSaver(doc, 0, {
+      jobId: "j",
+      fetch: async (_p, init) => {
+        const b = JSON.parse(String(init.body)) as PatchBody;
+        if (b.base_rev !== srv.rev) return new Response(JSON.stringify({ detail: "stale_rev", rev: srv.rev }), { status: 409 });
+        srv.rev = b.rev;
+        srv.words = mergeWords(srv.words, b.words!.upsert, b.words!.delete);
+        return new Response("{}");
+      },
+      setTimer: (fn) => timers.push(fn),
+      clearTimer: () => undefined,
+      nextRev: (b) => b + 1,
+    });
+    const asked = saver.exclusive(async () => {
+      const r = await askSpan("j", span, ask);
+      const j = (await r.json()) as { words: DocWord[]; rev: number };
+      saver.adopt(j.words, j.rev);
+    });
+    saver.schedule({ ...doc, words: doc.words.map((x) => (x.id === "w1" ? { ...x, text: "one" } : x)) });
+    timers.shift()!();
+    await asked;
+    expect(await saver.settle()).toBe(true);
+    expect(srv.calls).toBe(2);
+    expect(srv.words.map((x) => x.text)).toEqual(["one", "t2100", "w2"]);
+  });
+
+  it("not a third time, and not after a no", async () => {
+    let calls = 0;
+    const lost = async () => {
+      calls++;
+      throw new TypeError("Load failed");
+    };
+    await expect(askSpan("j", span, lost)).rejects.toThrow("Load failed");
+    expect(calls).toBe(2);
+    const no = async () => {
+      calls++;
+      return new Response(null, { status: 502 });
+    };
+    expect((await askSpan("j", span, no)).status).toBe(502);
+    expect(calls).toBe(3);
   });
 });
 
