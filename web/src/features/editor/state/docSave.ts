@@ -83,9 +83,11 @@ export type DocSaverDeps = {
 
 /** A rev newer than `base` that no other tab or request picks: µs since
  *  1970 plus a random part (exact in a double; also a timestamp, which
- *  the v1 /phrases reconcile compares with, see reconcile.ts). */
+ *  the v1 /phrases reconcile compares with, see reconcile.ts). `base` may
+ *  come from a device whose clock is ahead of this one's: then up to a
+ *  second after it, by chance, too - two tabs would pick the same next one. */
 export function uniqueRev(base: number): number {
-  return Math.max(Math.floor(base) + 1, Date.now() * 1000 + Math.floor(Math.random() * 1000));
+  return Math.max(Math.floor(base) + 1 + Math.floor(Math.random() * 1_000_000), Date.now() * 1000 + Math.floor(Math.random() * 1000));
 }
 
 const sizeOf = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).length;

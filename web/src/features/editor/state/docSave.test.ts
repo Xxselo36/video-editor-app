@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { diffWords, editWord, hideWords, mergeWords, setBreak, type DocWord, type EditDoc } from "./doc";
-import { DocSaver, PATCH_LIMIT, patchBodies, rebaseDoc, renameWords, serverIds, type DocSaveState, type PatchBody } from "./docSave";
+import { DocSaver, PATCH_LIMIT, patchBodies, rebaseDoc, renameWords, serverIds, uniqueRev, type DocSaveState, type PatchBody } from "./docSave";
 
 function docOf(n: number, text = (i: number) => `word${i}`): EditDoc {
   return {
@@ -186,6 +186,20 @@ describe("DocSaver", () => {
   // A save that changes nothing isn't written: the server confirms its rev
   // and remembers in memory which stored one it stands for (backend/main.py
   // _Unwritten). Started anew, it names the stored one.
+  it("unique revs also where this device's clock is behind the one that saved last", async () => {
+    const ahead = (Date.now() + 3_600_000) * 1000; // saved by a phone an hour ahead
+    const t = setup(docOf(8), null);
+    t.srv.rev = ahead;
+    t.saver.reset(t.present, ahead);
+    t.edit((d) => editWord(d, "w0002", "two"));
+    // another tab saved on the same rev meanwhile
+    t.srv.rev = uniqueRev(ahead);
+    await t.tm.tick();
+    expect(t.saver.status).toBe("conflict");
+    expect(new Set(Array.from({ length: 50 }, () => uniqueRev(ahead))).size).toBeGreaterThan(45);
+    expect(Math.min(...Array.from({ length: 50 }, () => uniqueRev(ahead)))).toBeGreaterThan(ahead);
+  });
+
   it("409 at a rev it had before: goes on from there, with everything changed since", async () => {
     const t = setup(docOf(8), null);
     t.edit((d) => editWord(d, "w0002", "two"));
