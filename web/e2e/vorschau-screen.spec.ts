@@ -242,7 +242,7 @@ test.describe("the Vorschau's screen", TAG, () => {
     await openVorschau(page, job.id, { query: "?captions=v2" });
     await expect(vorschau(page)).toHaveAttribute("data-state", "ready");
     const frame = page.getByTestId("preview-frame");
-    await expect(page.getByTestId("preview-video")).toHaveAttribute("src", /preview-video/);
+    await expect(page.getByTestId("preview-video")).toHaveAttribute("src", /proxy-video/);
     await page.getByTestId("preview-play").click();
     await page.waitForTimeout(500);
     const ready = await box(frame);
@@ -274,7 +274,7 @@ test.describe("the Vorschau's screen", TAG, () => {
       // landscape "Original" on a narrow phone: the wide frame
       ["review_land", { width: 320, height: 568 }],
     ] as const) {
-      const job = await stub.seed(seed);
+      const job = await stub.seed(seed, { proxy: "off" });
       // The preview of the stored edit failed: nothing to play. (Ready:
       // while it exports, the frame shows the export's percent instead.)
       await page.route(`${API}/jobs/${job.id}`, async (route) => {

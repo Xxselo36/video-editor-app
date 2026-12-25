@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cutRange } from "@/features/editor/state/cuts";
-import { buildPlan, clipFrames, EditPlayer, fadeLevel, jumpNow, locate, nextInSource, rateOfGaps, seekRampLevel, type PlaySeg } from "@/lib/editPlayback";
+import { buildPlan, clipFrames, clipStill, EditPlayer, fadeLevel, jumpNow, locate, nextInSource, rateOfGaps, seekRampLevel, type PlaySeg } from "@/lib/editPlayback";
 
 const seg = (id: string, start: number, end: number, extra: Partial<PlaySeg> = {}): PlaySeg => ({
   id,
@@ -249,6 +249,30 @@ describe("the frame grid (wordcuts10-flash-frames)", () => {
     expect(clipFrames({ start: 0.05, end: 0.15 }, 30)).toEqual([2, 4]);
     // float noise on a frame edge
     expect(clipFrames({ start: 104 / 30, end: 3.4666666666666663 + 1 }, 30)).toEqual([104, 134]);
+  });
+
+  it("a proxy with every n-th frame of the video: its kept frames are the video's (never the cut one beside an edge on a frame it doesn't have)", () => {
+    // 60 fps, the clip's frames [101, 151): the proxy's 51 (102) to 75 (150)
+    expect(clipFrames({ start: 101 / 60, end: 151 / 60 }, 30, 2)).toEqual([51, 76]);
+    expect(clipFrames({ start: 100 / 60, end: 150 / 60 }, 30, 2)).toEqual([50, 75]);
+    // 120 fps: 1 and 2 of 4 are nearer to the cut frame 0
+    expect(clipFrames({ start: 1 / 120, end: 81 / 120 }, 30, 4)).toEqual([1, 21]);
+    for (const n of [2, 3, 4])
+      for (let a = 200; a < 212; a++)
+        for (let b = a + 6; b < a + 14; b++) {
+          const f = 30 * n;
+          const [k0, k1] = clipFrames({ start: a / f, end: b / f }, 30, n);
+          expect(k0 * n >= a && (k1 - 1) * n < b, `${n}: ${a}–${b}`).toBe(true);
+          // …and none of them left out
+          expect((k0 - 1) * n < a && k1 * n >= b, `${n}: ${a}–${b}`).toBe(true);
+        }
+  });
+
+  it("the still of a clip's start: on its first kept frame, also where the file doesn't have the clip's own first one", () => {
+    const seg = { start: 101 / 60, end: 151 / 60 };
+    expect(Math.floor(clipStill(seg, { fps: 30, every: 2 }) * 30)).toBe(51);
+    expect(clipStill(seg, { fps: 60, every: 1 })).toBe(seg.start);
+    expect(clipStill(seg, { fps: null, every: 1 })).toBe(seg.start);
   });
 
   it("a job without its frame rate: measured over all the steps between presented frames, not one over the shortest (webm keeps ms: 33 and 34 ms by turns)", () => {
@@ -803,8 +827,12 @@ describe("EditPlayer joins: no cut frame, ever (wordcuts10-flash-frames)", { tim
   })();
   const keptMany = (k: number, fps = 30) => many.some((s) => k >= Math.round(s.start * fps + 1e-6) && k < Math.round(s.end * fps - 1e-6));
 
-  async function playAll(f: ReturnType<typeof framedVideo>, ms = 6000, opts: { seekRampMs?: number; plan?: typeof segs; fps?: number } = {}) {
-    const p = new EditPlayer(f.v, { fps: opts.fps ?? 30, seekRampMs: opts.seekRampMs ?? 15 });
+  async function playAll(
+    f: ReturnType<typeof framedVideo>,
+    ms = 6000,
+    opts: { seekRampMs?: number; plan?: typeof segs; fps?: number; every?: number } = {},
+  ) {
+    const p = new EditPlayer(f.v, { fps: opts.fps ?? 30, every: opts.every, seekRampMs: opts.seekRampMs ?? 15 });
     p.setPlan(buildPlan(opts.plan ?? segs, 40));
     await vi.advanceTimersByTimeAsync(50);
     void f.v.play();
@@ -1808,6 +1836,50 @@ describe("EditPlayer joins: no cut frame, ever (wordcuts10-flash-frames)", { tim
           vi.clearAllTimers();
         }
     // (40 runs of 25 simulated seconds)
+  }, 240_000);
+
+  // A proxy of a fast video has every n-th frame of it; the cuts are on the
+  // video's frames, half of them on one the proxy doesn't have.
+  it("the proxies of 48, 50, 59.94, 60, 90 and 120 fps videos (every n-th frame: 24 to 30 fps), clips that start and end on any frame of the video, at 1x and among 1.25x, 1.5x and 2x ones, plain and the frame callbacks as Chromium runs them: no cut frame; a 1x clip loses at most its last kept frame, mostly none; a sped-up one two frames of output at most", async () => {
+    for (const [video, every] of [
+      [48, 2],
+      [50, 2],
+      [60000 / 1001, 2],
+      [60, 2],
+      [90, 3],
+      [120, 4],
+    ]) {
+      const fps = video / every;
+      // on the video's frames: odd starts, odd ends, both, neither, by turns
+      const cuts = many.map((s, i) => {
+        const a = Math.round(s.start * video);
+        const b = Math.round(s.end * video);
+        return { id: s.id, a: a - (a % every) + (i % every), b: b - (b % every) + ((i >> 1) % every) };
+      });
+      const kept = (k: number) => cuts.some((c) => k * every >= c.a && k * every < c.b);
+      for (const sp of [1, 1.25, 1.5, 2])
+        for (const o of [{}, { earlyCb: chromium }]) {
+          const at = `${video} fps ${sp}x ${JSON.stringify(Object.keys(o))}`;
+          const plan = cuts.map((c, i) => ({ id: c.id, start: c.a / video, end: c.b / video, speed: [1, sp][i % 2] }));
+          const f = framedVideo(0, { fps, ...o });
+          const frames = await playAll(f, 25_000, { plan, fps, every });
+          // (the frame before the first clip: on screen before play)
+          expect(cutOf(frames, kept).filter((k) => k > 0), at).toEqual([]);
+          const ks = new Set(frames.map((x) => x.k));
+          const lost = plan.slice(0, -1).map((s) => {
+            const [a, b] = clipFrames(s, fps, every);
+            let n = 0;
+            for (let k = b - 1; k >= a && !ks.has(k); k--) n++;
+            return { n, len: b - a };
+          });
+          const at1x = lost.filter(({ len }, i) => plan[i].speed === 1 && len > 3);
+          expect(Math.max(...at1x.map((x) => x.n)), at).toBeLessThanOrEqual(1);
+          const rest = at1x.filter(({ len }) => len > 6);
+          expect(rest.filter((x) => x.n === 0).length / rest.length, at).toBeGreaterThanOrEqual(0.9);
+          lost.forEach(({ n }, i) => plan[i].speed !== 1 && expect(n, `${at} clip ${i}`).toBeLessThanOrEqual(atSpeed(sp)));
+          vi.clearAllTimers();
+        }
+    }
   }, 240_000);
 
   // ── round 10 ──

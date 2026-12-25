@@ -41,6 +41,10 @@
  *     and fades), per preview segment; a skip in a stale file lands a
  *     frame into the next part (the frame shown is one the edit plays);
  *   - scrubTo shows a trim edge while it is dragged (drag-9).
+ *
+ * A file that doesn't load (lib/videoRetry) is tried again by itself, the
+ * chip says so meanwhile; a proxy that fails twice in a row can't be
+ * played (gone, codec): the server's preview then.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useT } from "@/i18n";
@@ -49,6 +53,7 @@ import { apiFetch, isMediaReady, mediaUrl, useMediaReady, useMediaUrl } from "@/
 import { buildPlan, EditPlayer, probeProxy } from "@/lib/editPlayback";
 import { sameTimeline, type TimelineSeg } from "@/lib/editSave";
 import { trackSave } from "@/lib/pendingSaves";
+import { retryVideo, type VideoRetry } from "@/lib/videoRetry";
 import type { EditorSeg } from "@/features/editor/timeline/mechanics";
 import type { CutRange, JobStatus, SavedSeg } from "@/features/jobs/types";
 import {
@@ -57,11 +62,12 @@ import {
   previewMatches,
   previewSpeedAt,
   previewTimeOf,
-  proxyPlays,
+  proxyGrid,
   skipTarget,
   stalePlan,
   swapTime,
 } from "./previewSync";
+import { proxyPlays, type Rates } from "./proxyPlays";
 import {
   TimelineSaver,
   timelinePayload,
@@ -74,16 +80,23 @@ import { holdFrame } from "./holdFrame";
 
 export type PlaybackMode = "probing" | "proxy" | "preview";
 
+/** Nothing of the preview after this long: the chip says it is on its way. */
+const LATE_MS = 3000;
+/** The proxy failed this often in a row: it can't be played, the preview then. */
+const PROXY_TRIES = 2;
+/** The preview's file failed this often in a row: the chip says so and offers Retry (the tries go on). */
+const PREVIEW_TRIES = 4;
+
 /**
  * How the session starts to play (see the modes below): the proxy only when
- * the job says it has one and its frame rate (GET /jobs/{id} fps, the
- * proxy's too) is known and at most 30 fps (proxyPlays, round 9); a 50 /
- * 59.94 / 60 fps job, or one without its rate, plays the server's cut
- * preview, as with CLEO_PROXY_VIDEO off. has_proxy not reported: asked
- * (GET /proxy-video), the preview loading meanwhile.
+ * the job says it has one and the proxy's frame rate is known and at most
+ * 30 fps (proxyPlays); without a rate, or with a faster proxy (a job
+ * analysed before fast videos got a slower one), the server's cut preview,
+ * as with CLEO_PROXY_VIDEO off. has_proxy not reported: asked (GET
+ * /proxy-video), the preview loading meanwhile.
  */
-export function firstMode(hasProxy: boolean | undefined, fps: number | null | undefined): PlaybackMode {
-  if (hasProxy === false || !proxyPlays(fps)) return "preview";
+export function firstMode(hasProxy: boolean | undefined, rates: Rates): PlaybackMode {
+  if (hasProxy === false || !proxyPlays(rates)) return "preview";
   return hasProxy === true ? "proxy" : "probing";
 }
 export type SaveError = "retrying" | "failed" | null;
@@ -104,9 +117,11 @@ export type EditSessionInput = {
   seekRampMs?: number;
   /** GET /jobs/{id} edit_rev: the timeline's revision on the server (F3). */
   editRev?: number;
-  /** The video's frame rate (a skip in a stale preview lands a frame in,
-   *  F11; the frame grid proxy playback joins clips on, wordcuts10). */
+  /** The video's frame rate, and the proxy's own (GET /jobs/{id}): the
+   *  frame grid proxy playback joins clips on (wordcuts10); a skip in a
+   *  stale preview lands a frame in (F11). */
   fps?: number | null;
+  proxyFps?: number | null;
   /** v1: the playing clip also as React state (`playingSegId`, a render
    *  at every clip change). v2 reads `playingSeg()` instead: a render at
    *  each join delayed the next join's frame callbacks (wordcuts10). */
@@ -194,6 +209,7 @@ export function useEditSession({
   editRev = 0,
   onConflict,
   fps,
+  proxyFps,
   playingSegState = true,
 }: EditSessionInput) {
   const t = useT();
@@ -202,14 +218,14 @@ export function useEditSession({
   //   proxy   — plays the job's full-source proxy and follows the edit
   //             list itself (lib/editPlayback): edits show instantly and
   //             nothing waits for the server's preview rebuild.
-  //   preview — backend without a proxy, or a video faster than 30 fps
-  //             or of unknown rate (firstMode): plays the server-built
+  //   preview — no proxy, or one faster than 30 fps or of unknown rate
+  //             (firstMode), or one that failed: plays the server-built
   //             cut preview.mp4 and swaps in each rebuild.
   //   probing — has_proxy not reported: one small request decides.
   //             The preview already loads meanwhile (no extra round
   //             trip before the video shows); a "yes" swaps to the proxy
   //             unless the user has already started playing.
-  const [mode, setMode] = useState<PlaybackMode>(() => firstMode(hasProxy, fps));
+  const [mode, setMode] = useState<PlaybackMode>(() => firstMode(hasProxy, { fps, proxy_fps: proxyFps }));
   const modeRef = useRef(mode);
   modeRef.current = mode;
   const mediaReady = useMediaReady();
@@ -223,12 +239,12 @@ export function useEditSession({
       const v = videoRef.current;
       // Already playing (or played) the preview: don't yank the src.
       const started = !!v && (!v.paused || v.played.length > 0);
-      setMode(ok && !started && proxyPlays(fps) ? "proxy" : "preview");
+      setMode(ok && !started && proxyPlays({ fps, proxy_fps: proxyFps }) ? "proxy" : "preview");
     });
     return () => {
       live = false;
     };
-  }, [mode, mediaReady, jobId, fps]);
+  }, [mode, mediaReady, jobId, fps, proxyFps]);
   // Preview mode — set once: a changing src would restart playback.
   // Later previews are swapped in imperatively (swapPreviewSrc), only
   // while paused. With accounts on, not before the media token is known
@@ -357,6 +373,13 @@ export function useEditSession({
   const [previewError, setPreviewError] = useState(false);
   const previewRetry = useRef<{ n: number; timer: ReturnType<typeof setTimeout> | null }>({ n: 0, timer: null });
 
+  // The file on screen didn't load or broke off (offline, a restart, a link
+  // that ran out): loaded again by itself; `late`: nothing of the preview
+  // yet, the server may still build it.
+  const [lost, setLost] = useState(false);
+  const [late, setLate] = useState(false);
+  const retryRef = useRef<VideoRetry | null>(null);
+
   /** Element time of the new preview for the moment on screen (previewSync.swapTime). */
   const swapPreviewSrc = (version: number, newSegs: Segs, oldSegs: Segs) => {
     const v = videoRef.current;
@@ -445,6 +468,64 @@ export function useEditSession({
     swapPreviewSrc(sw.version, sw.segs, old);
     return true;
   };
+
+  // Its place (source time) while the file is away.
+  const lostAtRef = useRef<number | null>(null);
+  const placeRef = useRef<(source: number) => void>(() => {});
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    const retry = retryVideo(v, {
+      url: () => {
+        if (!isMediaReady()) return null;
+        if (modeRef.current === "proxy") return mediaUrl(jobId, "proxy-video");
+        // a newer preview that waited for a pause: that one
+        return flushSwap() ? null : mediaUrl(jobId, "preview-video", { v: shownVersionRef.current });
+      },
+      failed: (n, at) => {
+        const proxy = modeRef.current === "proxy";
+        lostAtRef.current ??= sourceTimeOf(at, modeRef.current, videoSegmentsRef.current, keptSegments, duration);
+        setLost(true);
+        if (proxy && n >= PROXY_TRIES) {
+          setMode("preview");
+          return false;
+        }
+        if (!proxy && n >= PREVIEW_TRIES) setPreviewError(true);
+      },
+      back: () => {
+        setLost(false);
+        if (previewMatches(videoSegmentsRef.current, latestRef.current)) setPreviewError(false);
+        const at = lostAtRef.current;
+        lostAtRef.current = null;
+        if (at !== null) placeRef.current(at);
+      },
+    });
+    retryRef.current = retry;
+    return () => {
+      retry.stop();
+      retryRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jobId]);
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v || mode === "proxy") return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const check = () => {
+      if (timer) clearTimeout(timer);
+      timer = null;
+      const empty = () => v.networkState === HTMLMediaElement.NETWORK_LOADING && v.readyState < HTMLMediaElement.HAVE_METADATA;
+      if (empty()) timer = setTimeout(() => setLate(empty()), LATE_MS);
+      else setLate(false);
+    };
+    check();
+    const events = ["loadstart", "loadedmetadata", "suspend", "error"] as const;
+    for (const e of events) v.addEventListener(e, check);
+    return () => {
+      if (timer) clearTimeout(timer);
+      for (const e of events) v.removeEventListener(e, check);
+    };
+  }, [mode]);
 
   // ── the timeline autosave (timelineSave.ts) ──────────────────────────
   const [saveState, setSaveState] = useState<TimelineSaveState>("saved");
@@ -599,7 +680,10 @@ export function useEditSession({
   // The file on screen is older than the edit (preview mode): the chip
   // stays until the matching file is on screen, not just while a save is
   // open (a deferred swap, a rebuild behind others, a reopened job).
-  const previewStale = mode !== "proxy" && !previewMatches(videoSegments, editSegs);
+  const behind = mode !== "proxy" && !previewMatches(videoSegments, editSegs);
+  // …or nothing of it is here yet: a file being tried again (any mode), a
+  // preview that takes long.
+  const previewStale = behind || lost || (mode !== "proxy" && late);
 
   // Preview behind with nothing of ours on the wire — reopened while the
   // last saves were still rendering, or a rebuild queued on the server:
@@ -690,10 +774,11 @@ export function useEditSession({
   // and no playhead — while the rebuild runs. At its end it pauses
   // (which swaps the new file in).
   const plan = useMemo(
-    () => (mode !== "proxy" && previewStale ? stalePlan(videoSegments, editSegs) : null),
-    [mode, previewStale, videoSegments, editSegs],
+    () => (behind ? stalePlan(videoSegments, editSegs) : null),
+    [behind, videoSegments, editSegs],
   );
-  const land = landOf(fps);
+  // (the preview is cut from the proxy: its frames)
+  const land = landOf(proxyFps ?? fps);
   useEffect(() => {
     const v = videoRef.current;
     if (!v || !plan) return;
@@ -784,7 +869,8 @@ export function useEditSession({
   const retryPreview = () => {
     setPreviewError(false);
     previewRetry.current.n = 0;
-    requestRebuild();
+    retryRef.current?.now();
+    if (behind || !lost) requestRebuild();
   };
 
   /** While a swapped-in preview loads: the time the playhead keeps showing (null: none). */
@@ -794,6 +880,8 @@ export function useEditSession({
   // timeline shows on the next frame, no preview rebuild involved.
   const playerRef = useRef<EditPlayer | null>(null);
   const fadeRef = useRef<HTMLDivElement>(null);
+  /** The proxy's frames on the video's grid. */
+  const grid = useMemo(() => proxyGrid({ fps, proxy_fps: proxyFps }), [fps, proxyFps]);
   const [playingSegId, setPlayingSegId] = useState<string | null>(null);
   const playingSegRef = useRef<string | null>(null);
   /** The clip the proxy player is in now (no render when it changes). */
@@ -807,7 +895,12 @@ export function useEditSession({
       playingSegRef.current = id;
       if (playingSegState) setPlayingSegId(id);
     };
-    const player = new EditPlayer(v, { onSegment, fadeEl: fadeRef.current, seekRampMs, fps });
+    const player = new EditPlayer(v, {
+      onSegment,
+      fadeEl: fadeRef.current,
+      seekRampMs,
+      ...grid,
+    });
     player.setPlan(buildPlan(editSegs, duration));
     playerRef.current = player;
     return () => {
@@ -823,8 +916,8 @@ export function useEditSession({
   }, [editSegs, duration]);
   // the frame grid joins snap to (wordcuts10-flash-frames)
   useEffect(() => {
-    playerRef.current?.setFps(fps);
-  }, [fps]);
+    playerRef.current?.setGrid(grid.fps, grid.every);
+  }, [grid]);
 
   // Source time → time in the playing preview (null if cut out).
   const previewTimeFor = (time: number): number | null =>
@@ -904,6 +997,14 @@ export function useEditSession({
     } else if (previewStale) seekNearest(time);
   };
 
+  useEffect(() => {
+    // a file that came back (retryRef), at its place
+    placeRef.current = (source) => {
+      // (a swap has a place of its own: swapPreviewSrc)
+      if (swapHoldRef.current === null) seekOriginal(source, playingSegRef.current ?? undefined);
+    };
+  });
+
   // ── a trim edge on screen while it is dragged (drag-9) ──────────────
   // Proxy: the frame at the edge itself (EditPlayer.scrub, footage the
   // edit cuts too). Preview: the playing file's frame there, or the
@@ -969,19 +1070,15 @@ export function useEditSession({
   const togglePlay = () => {
     const v = videoRef.current;
     if (!v) return;
-    if (v.paused) v.play().catch(() => {});
+    // (its file didn't load: tried now, and played once it is there)
+    if (v.error) retryRef.current?.now(true);
+    else if (v.paused) v.play().catch(() => {});
     else v.pause();
   };
 
   const toggleMute = () => {
     const v = videoRef.current;
     if (v) v.muted = !v.muted;
-  };
-
-  /** The proxy can't be played after all (gone, codec): fall back to the
-   *  server-built preview. */
-  const onVideoError = () => {
-    if (modeRef.current === "proxy") setMode("preview");
   };
 
   // Apply & render: the render reads the timeline from the job, so the
@@ -1011,7 +1108,6 @@ export function useEditSession({
     holdRef,
     videoSrc,
     mode,
-    onVideoError,
     keptSegments,
     videoSegments,
     toSource,
@@ -1030,6 +1126,7 @@ export function useEditSession({
     endApply,
     playingSegId,
     playingSeg,
+    grid,
     seekToPhrase,
     seekOriginal,
     scrubTo,

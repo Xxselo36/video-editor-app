@@ -537,10 +537,19 @@ test.describe("how the editor picks proxy or preview", () => {
     await expectRebuildSwapsIn(page, stub, job.id);
   });
 
-  // Round 9: the proxy only for a video of known rate up to 30 fps. (The
-  // stub clips are 30 fps: GET /jobs/{id} answers as a 60 fps upload's
-  // job, or one without its rate. has_proxy stays true, so the server
-  // skips the rebuilds — the editor asks for them, as it does today.)
+  test("has_proxy: true, fps 60, proxy_fps 30 (every second frame) → proxy at once", async ({ page, stub }) => {
+    const job = await stub.seed("review", { proxy: "on", fps: 60, proxy_fps: 30 });
+    const { reqs } = collect(page);
+    await openEditor(page, job.id);
+    await expect.poll(() => playbackMode(page)).toBe("proxy");
+    await waitForMetadata(page);
+    expect(reqs.some((r) => /preview-video/.test(r.url))).toBe(false);
+  });
+
+  // The proxy only at a known rate up to 30 fps. (The stub clips are 30
+  // fps: GET /jobs/{id} answers as a 60 fps upload's job from before
+  // proxy_fps, or one without its rate. has_proxy stays true, so the
+  // server skips the rebuilds — the editor asks for them.)
   for (const fps of [60, null]) {
     test(`has_proxy: true, fps ${fps} → preview at once, no proxy`, async ({ page, stub }) => {
       const job = await stub.seed("review", { proxy: "on" });

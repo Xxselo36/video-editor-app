@@ -12,9 +12,12 @@
  *   may have been read before they landed). `settled` comes with the
  *   first job asked for after them: the Vorschau reads the doc again
  *   then.
- * - in review, a preview that doesn't show the stored timeline yet
+ * - a job whose proxy the Vorschau plays (proxyPlays.ts playsProxy) needs
+ *   no preview: none is asked for or followed, unless the proxy couldn't
+ *   be played there (needPreview()).
+ * - else, in review, a preview that doesn't show the stored timeline yet
  *   (previewBehind) is followed until it does: "building" every 2 s.
- *   "stale" (none being built: an editor on the proxy skips the
+ *   "stale" (none being built: a server that has the proxy skips the
  *   rebuilds, or a fresh job has none yet) asks for one, POST
  *   /jobs/{id}/preview, once per timeline revision (edit_rev). The
  *   player's own request for the file can't start it: the browser
@@ -25,7 +28,8 @@
  *   too often, the POST refused PREVIEW_ERRORS times in a row (409,
  *   429, 5xx) or "building" for BUILD_MAX_MS (a build that hangs), the
  *   poll gives up on that revision (`previewFailed`: the Vorschau says
- *   so).
+ *   so) and tries again by itself now and then (AGAIN_MS, longer each
+ *   time) while the page is open.
  *
  * setJob(job): a newer job than the last answer (POST /render's): shown
  * at once, polled again from there; an answer to a request sent before
@@ -52,6 +56,7 @@
 import { apiFetch } from "@/lib/api";
 import { sameTimeline } from "@/lib/editSave";
 import { hasPendingSaves, waitForSaves } from "@/lib/pendingSaves";
+import { playsProxy } from "@/features/editor/session/proxyPlays";
 import { setExportHint } from "@/features/jobs/localJobs";
 import type { JobStatus } from "@/features/jobs/types";
 
@@ -68,6 +73,9 @@ export const LOST_ASKS = 2;
 export const PREVIEW_ERRORS = 5;
 /** A revision whose preview has been "building" this long (since this page saw it so): given up on it (a build that hangs). */
 export const BUILD_MAX_MS = 15 * 60_000;
+/** Given up on a preview: asked for again after this long, twice as long after each time it fails again, at most AGAIN_MAX_MS. */
+export const AGAIN_MS = 60_000;
+const AGAIN_MAX_MS = 10 * 60_000;
 /** A request without an answer after this long is given up (and asked again later). */
 export const REQUEST_MS = 20_000;
 /** At rest: how often the page looks whether the job changed elsewhere (its status row). */
@@ -152,6 +160,8 @@ export type JobPollControl = {
   setJob(job: JobStatus): void;
   /** GET /jobs/{id} now (the first one waits for the saves all the same). */
   refresh(): void;
+  /** The proxy can't be played here after all: the preview is needed. */
+  needPreview(): void;
   stop(): void;
 };
 
@@ -186,9 +196,14 @@ export function startJobPoll(jobId: string, on: PollEvents): JobPollControl {
     errors: 0,
     buildingSince: null as number | null,
     gaveUp: false,
+    againAt: Infinity,
   });
   let rebuild = forRev(NaN);
   let failedNow = false;
+  // How often it was given up on in a row (the wait before it is asked for again).
+  let givenUp = 0;
+  // needPreview(): the Vorschau's proxy failed.
+  let proxyFailed = false;
   // The job on screen (what a look at rest compares with); the job is
   // gone or not this visitor's (404, 401, 403): no looks at rest.
   let shownJob: JobStatus | null = null;
@@ -206,6 +221,8 @@ export function startJobPoll(jobId: string, on: PollEvents): JobPollControl {
     failures = n;
     on.failures?.(n);
   };
+  /** A preview to follow: the Vorschau plays it, and it isn't there yet. */
+  const follows = (job: JobStatus) => previewBehind(job) && (proxyFailed || !playsProxy(job));
   const setFailed = (failed: boolean) => {
     if (failed === failedNow) return;
     failedNow = failed;
@@ -260,6 +277,18 @@ export function startJobPoll(jobId: string, on: PollEvents): JobPollControl {
   const rest = async () => {
     if (stopped || hidden()) return;
     if (on.playing?.()) return next(false);
+    if (rebuild.gaveUp && Date.now() >= rebuild.againAt) {
+      // One more ask, not a whole round (the note stays until a preview is
+      // there); a build that still hangs isn't followed again.
+      rebuild = {
+        ...forRev(rebuild.rev),
+        lost: LOST_ASKS,
+        errors: PREVIEW_ERRORS - 1,
+        buildingSince: rebuild.buildingSince,
+      };
+      void tick();
+      return;
+    }
     const at = epoch;
     const row = await statusRow();
     if (stopped || at !== epoch) return;
@@ -278,7 +307,7 @@ export function startJobPoll(jobId: string, on: PollEvents): JobPollControl {
     halted = false;
     hadJob = true;
     const nothingBuilds = job.preview_status === "stale" || job.preview_status === "failed";
-    idle = previewBehind(job) && nothingBuilds ? idle + 1 : 0;
+    idle = follows(job) && nothingBuilds ? idle + 1 : 0;
     if (job.status === "awaiting_review" || job.status === "done") setExportHint(jobId);
     on.load({ state: "job", job });
     if (fresh) on.settled();
@@ -287,6 +316,7 @@ export function startJobPoll(jobId: string, on: PollEvents): JobPollControl {
   /** No preview of this revision to come: the Vorschau says so. */
   const giveUp = () => {
     rebuild.gaveUp = true;
+    rebuild.againAt = Date.now() + Math.min(AGAIN_MS * 2 ** givenUp++, AGAIN_MAX_MS);
     setFailed(true);
   };
 
@@ -302,14 +332,16 @@ export function startJobPoll(jobId: string, on: PollEvents): JobPollControl {
 
   /** Whether the shown job's preview is to be asked for: "ask" (stale), "retry" (failed). */
   const wanted = (job: JobStatus): "ask" | "retry" | null => {
-    if (!previewBehind(job)) {
+    if (!follows(job)) {
       rebuild = forRev(NaN);
+      givenUp = 0;
       setFailed(false);
       return null;
     }
     const rev = job.edit_rev ?? 0;
     if (rev !== rebuild.rev) {
       rebuild = forRev(rev);
+      givenUp = 0;
       setFailed(false);
     }
     if (rebuild.gaveUp) return null;
@@ -385,7 +417,7 @@ export function startJobPoll(jobId: string, on: PollEvents): JobPollControl {
       }
       want = failedBuild();
     }
-    return running(job) || hasPendingSaves(jobId) || (previewBehind(job) && !rebuild.gaveUp);
+    return running(job) || hasPendingSaves(jobId) || (follows(job) && !rebuild.gaveUp);
   };
 
   /** One GET /jobs/{id}. Whether to poll again; null: nothing to schedule from it. */
@@ -504,6 +536,10 @@ export function startJobPoll(jobId: string, on: PollEvents): JobPollControl {
       });
     },
     refresh() {
+      if (started) void tick();
+    },
+    needPreview() {
+      proxyFailed = true;
       if (started) void tick();
     },
     stop() {
