@@ -5,6 +5,7 @@ the API actually uses (CLEO_MODAL_RENDER_FN)."""
 from __future__ import annotations
 
 import importlib.util
+import re
 import sys
 import types
 
@@ -128,9 +129,10 @@ def test_probe_annotations_mask_ids(monkeypatch):
 
 
 def test_probe_workflows_install_botocore():
+    """… with the client, both in the server's version (test_packages.py)."""
     for wf in ("ops-watch.yml", "modal-deploy.yml"):
         text = (REPO / ".github" / "workflows" / wf).read_text()
-        assert '"botocore>=1.43,<1.44"' in text, wf
+        assert "-c backend/requirements.lock modal botocore\n" in text, wf
 
 
 PUBLIC_LOG = REPO / ".github" / "scripts" / "public_log.py"
@@ -151,8 +153,7 @@ def _diagnose(kind: str, log: str) -> str:
 def test_the_diagnose_reads_the_last_day_through_the_filter():
     """`modal app logs` without --since returns Modal's last 100 entries
     only; both logs go through the filter; a failing CLI shows its exit
-    status, never its message; the Modal client is pinned as in
-    ops-watch.yml."""
+    status, never its message."""
     wf = (REPO / ".github" / "workflows" / "modal-deploy.yml").read_text()
     diag = wf[wf.index("- name: Diagnose"):wf.index("- name: Deploy")]
     assert "modal app logs cleocuts-render --since 24h" in diag
@@ -162,10 +163,11 @@ def test_the_diagnose_reads_the_last_day_through_the_filter():
     assert "exited $rc" in diag and "::warning" in diag
     # no raw log line reaches the output but through the filter
     assert "| public_lines" not in diag and "grep" not in diag
-    # the first client whose `app logs` takes --since, -n and --source
-    assert '"modal>=1.4,<2"' in diag
-    deploy = wf[wf.index("- name: Deploy"):]
-    assert 'pip install "modal>=1.0,<2"' in deploy
+    # `app logs` takes --since, -n and --source from modal 1.4 on
+    held = (REPO / "backend" / "requirements.lock").read_text()
+    major, minor = re.search(r"^modal==(\d+)\.(\d+)", held, re.M).groups()
+    assert int(major) == 1 and int(minor) >= 4
+    assert "-c backend/requirements.lock modal" in diag
 
 
 # What `modal app logs` held before the analysis stopped logging content

@@ -3,7 +3,7 @@
  * and minutes, "Account & plan" to /app/account, which counts as
  * Einstellungen in the menu; Your data says the projects are kept in the
  * account, and "Delete all my projects" deletes the account's. The auth
- * run's build is v1 by default: ?editor=v2 switches this browser to v2
+ * run's build is v1 by default: ?editor=v2 switches this tab to v2
  * (and its shell).
  */
 import { expect, signedIn, test } from "./support/fixtures";

@@ -346,10 +346,22 @@ export const FONT_SLOT_ALLOW = 0.25;
  */
 export const FONT_KEEP = 0.9;
 
+/**
+ * A word is drawn up to this many characters. One line of so many is a
+ * pixel or two high, so nothing of the rest could be seen; a document's word
+ * has 200 at most (backend/doc.py MAX_WORD_TEXT), but any number of marks
+ * may have joined it (gluePunctuation, segmentChunk).
+ */
+export const MAX_WORD_CHARS = 1000;
+
+const drawnPart = (source: string) =>
+  source.length > MAX_WORD_CHARS ? source.slice(0, MAX_WORD_CHARS).replace(/[\ud800-\udbff]$/, "") : source;
+
 function toPageWords(units: Unit[], style: CaptionStyle, geo: Geometry, lang?: string): PageWord[] {
   const alt = highlightFontId(style);
   const words = units.map((u): PageWord => {
-    const text = caseText(u.source, style.font.case, lang);
+    const source = drawnPart(u.source);
+    const text = caseText(source, style.font.case, lang);
     const script = setScript(text, style.font.id, lang, alt, style.font.fallbacks);
     const chain = faceChain(style.font.id, lang, script, style.font.fallbacks);
     const m = measureText(text, chain);
@@ -375,11 +387,11 @@ function toPageWords(units: Unit[], style: CaptionStyle, geo: Geometry, lang?: s
     return {
       index: u.index,
       ...(u.id ? { id: u.id } : {}),
-      source: u.source,
+      source,
       text,
       start: u.start,
       end: Math.max(u.start, u.end),
-      emphasis: isEmphasis(u.source),
+      emphasis: isEmphasis(source),
       script,
       em: m.em + allow,
       ...(a ? { emOwn: m.em, emAlt: a.em } : {}),

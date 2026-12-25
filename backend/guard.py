@@ -40,11 +40,11 @@ may cause at most B1 = CLEO_GUARD_DAY_FACTOR (0.75) × M ×
 CLEO_GUARD_USD_PER_MIN (0.10) USD of provider spend, within any 30 days
 B30 = CLEO_GUARD_MONTH_FACTOR (1.5) × M × 0.10 — a beta account 22.50
 and 45 USD. What counts is the spend of the account's budget scope
-(access.budget_scope): with a beta grant, every account on that grant —
-one approved address's Gmail variants or a re-created account share the
-grant's minutes, and so one budget, not one each. A grant's months
-bound the windows (access.BudgetScope): new minutes, a new budget — the
-24 h never reach back before the current grant month once the grant
+(access.budget_scope): with a beta grant, every account on that grant,
+also one that was deleted since — one approved address's Gmail variants
+share the grant's minutes, and so one budget, not one each. A grant's
+months bound the windows (access.BudgetScope): new minutes, a new budget
+— the 24 h never reach back before the current grant month once the grant
 has renewed, the 30 days never before the month before it (B1 is sized
 for one grant month's minutes, B30 for two; without the bound a heavy
 honest account that used a month's minutes on its last day met B1
@@ -859,6 +859,8 @@ def _snapshot(now: float) -> dict[str, Any]:
             *(s.accounts for s in scopes.values()))
         half = full = 0
         for owner_id in sorted(accounts_):
+            if accounts.is_stand_in(owner_id):
+                continue
             limits = _limits(access.allowance_minutes(owner_id),
                              access.paid_minutes(owner_id))
             if not limits:

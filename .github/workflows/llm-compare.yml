@@ -37,8 +37,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
-      - run: pip install "modal>=1.0,<2"
+          python-version: '3.13'   # backend/requirements.lock's
+      - run: >-
+          pip install --require-hashes --only-binary :all:
+          -c backend/requirements.lock modal
       - name: Compare
         env:
           STEPS: ${{ inputs.steps }}

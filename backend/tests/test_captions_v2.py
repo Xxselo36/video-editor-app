@@ -6,6 +6,7 @@ render (Node layer + ffmpeg) is in captions/test_captions_v2_render.py.
 """
 from __future__ import annotations
 
+import subprocess
 import sys
 import time
 import types
@@ -16,7 +17,7 @@ import pytest
 import backend.main as M
 from backend import captions_v2 as C
 from backend import doc as edit_doc
-from backend import media, pipeline, storage
+from backend import errors, media, pipeline, storage
 from backend.jobs import store
 
 DOC_WORDS = [
@@ -251,6 +252,22 @@ def test_source_words_from_units_and_doc():
     # no doc words at all: every unit split
     assert [w["id"] for w in C.source_words(UNITS[:1], [])] == ["u0w0", "u0w1"]
     assert C.source_words([], DOC_WORDS) == []
+
+
+def test_units_over_many_words_are_edited_ones():
+    """A unit takes the doc's words in its span when they are its tokens;
+    one that lies over many more has text of its own, and isn't held
+    against all of them."""
+    words = [{"id": f"w{i}", "text": "word", "start": i * 0.1, "end": i * 0.1 + 0.09}
+             for i in range(10_000)]
+    whole = {"start": 0.0, "end": 90.0, "text": " ".join(["word"] * 900)}
+    assert [w["id"] for w in C.source_words([whole], words)] == [
+        f"w{i}" for i in range(900)]
+    over = [{"start": i / 1000, "end": 999.0, "text": "all of it"} for i in range(3000)]
+    began = time.process_time()
+    out = C.source_words(over, words)
+    assert time.process_time() - began < 4
+    assert len(out) == 9000 and {w["text"] for w in out} == {"all", "of", "it"}
 
 
 def test_ux8_payload_maps_onto_the_doc_words_with_forced_breaks():
@@ -496,6 +513,20 @@ def test_graph_without_audio():
     clips = C.clip_plan([(0.0, 1.0)], None, 30.0)
     _inputs, graph, audio = C.build_graph(clips, {**SRC, "audio": False}, layer=None)
     assert not audio and "aout" not in graph and "[0:a]" not in graph
+
+
+def test_drawing_ends_when_its_time_is_up(monkeypatch):
+    """The plan's time and the render's: a code of its own, for the same
+    captions would take as long again."""
+    slow = [sys.executable, "-c", "import time; time.sleep(30)"]
+    monkeypatch.setattr(C, "_node_cmd", lambda mode: slow)
+    with pytest.raises(C.CaptionTimeoutError) as e:
+        C.layer_plan({"words": []}, timeout=0.5)
+    assert errors.render_error_code(e.value) == "render_timeout"
+    proc = subprocess.Popen(slow)
+    with pytest.raises(C.CaptionTimeoutError):
+        C._watch([proc], None, 0.2)
+    assert proc.wait(timeout=10) != 0
 
 
 def test_output_words_map_through_the_snapped_clips():

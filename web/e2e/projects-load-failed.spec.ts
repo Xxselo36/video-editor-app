@@ -10,7 +10,7 @@ import { API, WEB } from "./support/env";
 test.describe("projects list errors", { tag: "@auth" }, () => {
   test("a failed list shows a retry, not the start screen", async ({ page }) => {
     await signedIn(page, { plan: "pro" });
-    await page.evaluate(() => localStorage.setItem("cleocuts.editor.version.v1", "v2"));
+    await page.evaluate(() => sessionStorage.setItem("cleocuts.editor.version.v1", "v2"));
     const isList = (u: URL) => u.href.startsWith(`${API}/jobs?`) && u.searchParams.get("fields") === "summary";
     await page.route(isList, (r) =>
       r.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ detail: "unavailable" }) }),

@@ -3,7 +3,7 @@
  * The per-browser opt-in to the v2 export captions for a backend with
  * CLEO_CAPTION_ENGINE=optin (UT4): `?captions=v2` on any /app page
  * switches this browser on, `?captions=v1` off again; the choice is kept
- * in localStorage like the editor flag (editor/v2/flag.ts). While on,
+ * in localStorage. While on,
  * the export asks for the v2 captions ({caption_engine: "v2"} in POST
  * /jobs/{id}/render), the editor previews them live (the doc's engine
  * "optin", EditorShell) and shows a small marker.

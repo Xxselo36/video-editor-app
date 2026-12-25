@@ -126,7 +126,7 @@ def _offer(user: User, plan: Any) -> _Offer:
     booked = contracts.order_booked(user.id)
     if plan in (contract["plan"], (booked or {}).get("plan")):
         raise contract_deps.refuse(409, "same_plan")
-    orders.refuse_pause(user.id)
+    orders.refuse_pause(user)
     orders.refuse_sale(plan)
     try:
         sub = _read(contract["subscription_id"], contract["user_id"])

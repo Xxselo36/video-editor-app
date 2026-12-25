@@ -542,7 +542,7 @@ def test_the_instant_export_is_never_refused(client, signed_in, guard, spent,
     spent("user_a", 1000.0, ago=60)
     monkeypatch.setattr(M, "_promote_spec",
                         lambda *a: True)
-    monkeypatch.setattr(exports, "out_short_side", lambda job, quality: None)
+    monkeypatch.setattr(exports, "is_own_size", lambda job, quality: True)
     job = _review_job("user_a", spec={"gen": 1, "status": "done",
                                       "at": time.time()})
     r = _render(client, job.id, a)
@@ -870,8 +870,9 @@ def test_accounts_of_the_address_share_it_before_drawing_on_the_grant(
     for uid, addr in ALIASES.items():
         status, code, _ = _answer(_presign(client, _as(uid, addr)))
         assert (status, code) == (429, "usage_limit"), uid
+    left = accounts.stand_in(accounts.beta_get(APPROVED)["grant_id"])
     assert sorted(access.budget_scope("user_alias2").accounts) == sorted(
-        ALIASES)
+        [*ALIASES, left])
     # an account whose verified address changed away from the key is
     # out of it (until it drew on the grant: then it stays in)
     accounts.set_identity("user_dots", "elsewhere@example.com", True)

@@ -81,10 +81,10 @@ describe("leaving the page while an upload runs", () => {
   it("doesn't ask while an upload winds down because its account is gone; the next one asks again", async () => {
     page(WIN_TOUCH);
     const { startUpload } = await import("./uploadManager");
-    const state = await import("./uploadState");
+    const { unload: question } = await import("@/lib/unload");
     void startUpload(new File([new Uint8Array(4)], "d.mp4", { lastModified: 1 }), settings, null);
     await vi.waitFor(() => expect(pending).toHaveLength(1));
-    state.unload.asks = false; // (features/settings/leaveAccount)
+    question.asks = false; // (features/settings/leaveAccount)
     expect(unload()).toBe(false);
     void startUpload(new File([new Uint8Array(4)], "e.mp4", { lastModified: 2 }), settings, null);
     await vi.waitFor(() => expect(pending).toHaveLength(2));

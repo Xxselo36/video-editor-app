@@ -21,7 +21,7 @@ test.describe("claim after sign-in", { tag: "@auth" }, () => {
       ([kJobs, jobs, kLib, lib]) => {
         localStorage.setItem(kJobs, jobs);
         localStorage.setItem(kLib, lib);
-        localStorage.setItem("cleocuts.editor.version.v1", "v2");
+        sessionStorage.setItem("cleocuts.editor.version.v1", "v2");
       },
       [
         JOBS,

@@ -155,9 +155,18 @@ einem neuen Build/Deploy):
 
 | Wert | Wirkung |
 |---|---|
-| nicht gesetzt oder `1` (Default) | alle bekommen den neuen Editor (v2); `?editor=v1` schaltet einen Browser zurück |
-| `optin` | alle bekommen den alten Editor (v1); `?editor=v2` schaltet einen Browser auf v2 |
+| nicht gesetzt oder `1` (Default) | alle bekommen den neuen Editor (v2); `?editor=v1` schaltet den Tab zurück, in dem man es öffnet |
+| `optin` | alle bekommen den alten Editor (v1); `?editor=v2` schaltet den Tab auf v2, in dem man es öffnet |
 | `off` | alle bekommen v1, `?editor=` wirkt nicht (Notbremse) |
+
+Empfohlen, sobald Uploads über R2 laufen: `R2_ACCOUNT_ID`, derselbe Wert
+wie auf Railway (Cloudflare Account ID, 32 Zeichen). Damit erlaubt die
+Website dem Browser nur noch unseren eigenen Speicher, ohne sie jeden bei
+Cloudflare (sonst ändert sich nichts). Sie wirkt erst nach einem neuen
+Deploy. Danach einmal ein Video hochladen: Bleibt der Upload stehen, ist es
+die falsche ID (die „Zone ID“ einer Domain sieht genauso aus). Dann die
+Variable löschen und neu deployen. Für Previews mit einem anderen
+Cloudflare-Konto die Variable nur bei „Production“ eintragen.
 
 ### 3.3 Deploy
 
@@ -371,7 +380,8 @@ CLERK_SECRET_KEY         = sk_live_… — die E-Mail-Adresse der User (Clerk
                            Damit löscht auch „Konto löschen“ im Dashboard
                            das Konto bei Clerk.
 CLEO_MEDIA_SECRET        = empfohlen: langer Zufallswert (openssl rand -hex 32)
-                           für die ?t=-Tokens der Video-/Bild-URLs. Ohne:
+                           für die ?t=-Tokens der Video-, Bild- und
+                           Download-Adressen. Ohne:
                            wird einmal erzeugt und in der DB gespeichert.
 CLEO_ADMIN_TOKEN         = wie bisher; mit AUTH an zusätzlich der
                            Service-Zugang (Header X-Admin-Token: sieht alle
@@ -938,7 +948,7 @@ Stunden.
 | `CLEO_OPERATOR_NAME`, `CLEO_OPERATOR_STREET`, `CLEO_OPERATOR_CITY`, `CLEO_OPERATOR_PHONE`, `CLEO_OPERATOR_EMAIL` | dein Name, Straße und Hausnummer, PLZ und Ort, Telefon, Support-Adresse. Sie stehen auf der Bestellseite, in den AGB, in der Widerrufsbelehrung und in jeder Mail. **Genau gleich ins Impressum** (`web/src/lib/legal.ts`) | Platzhalter in [Klammern]; mit einem Live-Schlüssel kein Verkauf (Grund `operator`) |
 | `CLEO_OPERATOR_HOURS` | wann jemand ans Telefon geht | „Mo bis Fr 10 bis 12 Uhr“ |
 | `CLEO_SALE_PAUSED` | `1` = keine neuen Bestellungen und Wechsel, egal was der Schalter im Dashboard sagt. Kündigen, Widerrufen, Mails und Erstattungen laufen weiter | der Schalter im Dashboard gilt |
-| `CLEO_REORDER_PAUSE_DAYS` | Tage, die jemand nach einem Widerruf bis zur nächsten Bestellung wartet. Am Tag, den die Seite nennt, geht es wieder | `0` = keine Pause |
+| `CLEO_REORDER_PAUSE_DAYS` | Tage, die jemand nach einem Widerruf bis zur nächsten Bestellung wartet. Am Tag, den die Seite nennt, geht es wieder. Die Pause gilt für die Person: auch mit einem anderen Konto derselben E-Mail-Adresse (bei Gmail egal, mit welchen Punkten oder welchem `+…`) und auch, wenn das Konto von damals gelöscht ist. Steht der Widerruf noch auf deiner Vertragsliste, zählt sie ab dem Tag, an dem er kam; gibst du nichts zurück, gibt es keine | `0` = keine Pause |
 | `CLEO_CHECKOUT_TERMS_BOX` | `0` = das Häkchen über Stripes Knopf weglassen. Mit Häkchen braucht Stripe den AGB-Link in den öffentlichen Angaben | Häkchen an |
 | `CLEO_CONTRACT_NOTICE_TO` | wohin die Nachricht geht, wenn auf der Vertragsliste etwas Neues steht | erste Adresse aus `CLEO_OWNER_EMAILS` |
 | `CLEO_GUARD_DAY_FACTOR_PAID` | Kostenbremse je Tag für Konten mit Tarif (US-Dollar je Tarifminute sind 0,10 mal dieser Wert) | `1.1` |
@@ -1368,6 +1378,25 @@ sofort. Überwachung und Alarme: `OPERATIONS.md`.
   ebenfalls ein ERROR (`[llm] ANTHROPIC KEY REJECTED …`), und der Job
   bekommt eine `processing_warnings`-Notiz (`llm_skipped:caption` …).
 
+### 9.5 Wie viel eine Adresse und ein Konto auf einmal dürfen
+
+Zwei Grenzen, damit das Backend und die Datenbank für alle schnell bleiben.
+Wer die App normal benutzt, merkt nichts davon. Eintragen musst du nichts:
+Die Werte passen.
+
+| Variable (Railway) | Default | Wirkung |
+|---|---|---|
+| `CLEO_MAX_REQUESTS_PER_MIN` | `3000` | so viele Anfragen in der Minute nimmt das Backend von **einer Adresse** an (die des Besuchers, `X-Real-IP`; bei IPv6 ein ganzes Netz /64), egal wofür, noch vor der Anmeldung. Das sind 20 bis 30 Leute, die hinter derselben Adresse zur selben Zeit schneiden; auf einmal dürfen auch 3000 kommen. Darüber 429 `too_many_requests` mit `Retry-After`. Nicht gezählt: `/health`, `/ready`, `/status`, der Webhook von Stripe und alles mit dem richtigen Admin-Token. `0` = aus |
+| `CLEO_SAVE_MB_PER_MIN` | `120` | so viele MB schreibt **ein Konto** in der Minute höchstens in die Datenbank. Jedes Speichern im Editor schreibt das ganze Projekt neu: 0,1 MB bei 10 Minuten Video, 0,7 MB bei einer Stunde, höchstens 75-mal in der Minute. Darüber 429 `too_many_requests`. Alle Konten zusammen dürfen viermal so viel, darüber 503 `server_busy`. `0` = aus |
+
+- Wird etwas abgelehnt, geht nichts verloren: Der Editor behält die
+  Änderung und speichert sie kurz danach, ein Upload wartet und läuft
+  weiter.
+- Eine Schule oder Firma, in der mehr Leute zur selben Zeit schneiden:
+  `CLEO_MAX_REQUESTS_PER_MIN` anheben, etwa 150 für jeden.
+- Ob etwas abgelehnt wurde, zeigt **Ops inspect** unter „ceilings“
+  (OPERATIONS.md, „Uploads abgelehnt?“).
+
 
 ## 10. Media storage (R2)
 
@@ -1464,8 +1493,8 @@ Außerhalb von Railway:
 
 `boto3`/`botocore` sind auf eine Minor-Version gepinnt
 (`backend/requirements.txt`): die tagesgenauen presigned URLs nutzen
-botocore-Interna. Beim Anheben beide zusammen, dann
-`pytest backend/tests/test_wp3_storage.py`.
+botocore-Interna. Beim Anheben beide zusammen (OPERATIONS.md, „Pakete
+anheben“), dann `pytest backend/tests/test_wp3_storage.py`.
 
 ### 10.2 Reihenfolge — Schritt für Schritt
 
@@ -1857,9 +1886,21 @@ des Plans. Das gilt nur für Analysen auf Railway selbst: mit
   auf dem Volume: dort `CLEO_MAX_UPLOAD_GB` passend kleiner setzen. Audiodateien (`no_video`), Videos ohne
   Ton (`no_audio`) und Clips unter `CLEO_MIN_SECONDS` (`video_too_short`)
   lehnt `POST /jobs` vor jeder Abbuchung ab, ebenso eine Datei in R2, in
-  deren ersten Bytes der Header-Probe zweimal gar kein Format erkennt
-  (`unreadable_video`: ein PDF, ein Text; ein MP4, dessen `moov` am Ende
-  nicht gelesen werden konnte, gilt nie als solche). Leere Dateien
+  deren ersten Bytes der Header-Probe zweimal kein Video-Format erkennt
+  (`unreadable_video`: ein PDF, ein Text, ein Foto; ein MP4, dessen `moov`
+  am Ende nicht gelesen werden konnte, gilt nie als solche). Video-Formate
+  sind die, die Handys, Kameras und Bildschirmrekorder schreiben (Liste
+  `UPLOAD_FORMATS` in `src/ffmpeg_utils.py`); es zählt der Inhalt der
+  Datei, nicht ihr Name. Das größte Bild: 36 Millionen Pixel je Bild und
+  1,3 Milliarden je Sekunde (`MAX_PIXELS`, `MAX_PIXELS_PER_S` in
+  `backend/length_cap.py`). 8K mit 30 und 4K mit 120 Bildern je Sekunde
+  gehen; mehr nehmen Handys und Kameras kaum auf. Darüber kommt 413
+  `picture_too_large`: schon beim Start des Uploads, wenn der Browser es
+  in der Datei gelesen hat (`limits.picture` in `GET /config`), sonst bei
+  `POST /jobs`; die Analyse sieht an ihrer eigenen Kopie noch einmal nach,
+  vor der Abbuchung. Der Header-Probe auf Railway hat höchstens 800 MB
+  Speicher; braucht eine Datei mehr, endet nur er, und die Analyse
+  entscheidet. Leere Dateien
   (0 Byte) bekommen 400 `empty_file` (vorher 413 `file_too_large`). Eine
   Datei, die der Probe nicht lesen konnte und die ffmpeg dann ungültig
   nennt („Invalid data found …“ / „moov atom not found“), endet ohne
@@ -2274,7 +2315,7 @@ Ein fertiges Video lässt sich wieder öffnen und neu exportieren; der
 Export im neuen Editor bleibt im Editor (Export-Blatt → Fertig-Ansicht).
 **Die Oberfläche (Export-Blatt, neue Fertig-Ansicht, „Nochmal
 bearbeiten“) gehört zum Editor v2** (`NEXT_PUBLIC_EDITOR_V2`, Default
-an, §3.2): v1-Browser (`?editor=v1`, `optin`, `off`) behalten ihren Export-Ablauf und die alte
+an, §3.2): Wer den alten Editor hat (`?editor=v1`, `optin`, `off`), behält den Export-Ablauf und die alte
 Fertig-Ansicht unverändert. **Auch serverseitig gilt jede UX11-Regel
 nur für Exporte aus dem v2-Export-Blatt** (`POST /render` mit
 `"client": "v2"`, am Job als `export_client` vermerkt): Sofort-Export,
@@ -2295,6 +2336,12 @@ neue Datei. Die Web-App hängt außerdem die Export-Generation an (`v=`,
 `renders_ok`, wie bei `/watch`), der Server ignoriert sie.
 `?as=url` antwortet statt der Datei mit `{"url", "name"}` (für
 „Video sichern“, siehe CORS in 10.2).
+Mit Konten trägt eine Download-Adresse das `download_token` ihres Projekts
+(`?t=`; es steht in `GET /jobs/{id}`, `GET /jobs` und `GET /jobs/status`).
+Es öffnet das fertige Video, die Clips und die Untertitel-Dateien dieses
+Projekts, sonst nichts, am Tag der Ausgabe und am Tag danach (UTC). Player
+und Bilder nehmen weiter das `media_token` des Kontos aus `GET /me`.
+Download-Adressen mit ihm gehen, bis es abläuft.
 Code: `backend/exports.py` (Regeln), `backend/main.py` (`POST
 /jobs/{id}/reopen`, `POST /jobs/{id}/render`, `_run_spec`),
 `web/src/features/editor/export/`, `web/src/features/project/DoneView.tsx`.

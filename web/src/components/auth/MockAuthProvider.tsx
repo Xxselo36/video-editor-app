@@ -11,7 +11,7 @@
  * lib/auth + lib/account, so the app runs exactly as with accounts on.
  * The e2e fixture signedIn() writes the same session.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   getAuthState,
@@ -20,15 +20,15 @@ import {
   registerSignOut,
   registerTokenGetter,
   signInHref,
+  signOutTo,
 } from "@/lib/auth";
 import { AUTH_REQUIRED_EVENT } from "@/lib/api";
 import { adoptLegacyLocalData, clearMe, refreshMe } from "@/lib/account";
 import { signedInAfter } from "@/lib/accountGoneMark";
+import { isTheirPage } from "./onePerson";
 import { isTestUser, TEST_PLANS, TEST_USER_KEY, testUserHeader, type TestUser } from "./testUser";
 
-const EVENT = "cleocuts.testUser.change";
-
-export function readTestUser(): TestUser | null {
+function readTestUser(): TestUser | null {
   try {
     const raw = localStorage.getItem(TEST_USER_KEY);
     const u: unknown = raw ? JSON.parse(raw) : null;
@@ -38,21 +38,38 @@ export function readTestUser(): TestUser | null {
   }
 }
 
-export function setTestUser(u: TestUser | null, { silent = false } = {}): void {
+function setTestUser(u: TestUser | null): void {
   try {
     if (u) localStorage.setItem(TEST_USER_KEY, JSON.stringify(u));
     else localStorage.removeItem(TEST_USER_KEY);
   } catch {
     /* storage blocked */
   }
-  if (!silent) window.dispatchEvent(new Event(EVENT));
 }
 
-/** Like Clerk's sign-out: a fresh page at `to`, signed out (a state change
- *  first would send /app's gate to sign-in). */
-function signOutTo(to: string): void {
-  setTestUser(null, { silent: true });
-  window.location.assign(to);
+/** Sign in as `user`, or out (null), and go to `to` (the provider below). */
+let change: ((user: TestUser | null, to: string) => Promise<void>) | null = null;
+
+/** Tell the app who is signed in. */
+function tell(): void {
+  const u = readTestUser();
+  if (u && !isTheirPage(u.id)) return;
+  registerTokenGetter(u ? async () => testUserHeader(u) : null);
+  publishAuthState({
+    loaded: true,
+    failed: false,
+    signedIn: Boolean(u),
+    userId: u?.id ?? null,
+    email: u?.email ?? null,
+  });
+  if (u) {
+    signedInAfter(u.id);
+    adoptLegacyLocalData(u.id);
+    void getAuthToken();
+    void refreshMe();
+  } else {
+    clearMe();
+  }
 }
 
 /** Where to go after signing in: ?redirect_url= when it is ours, else /app. */
@@ -70,48 +87,51 @@ function returnTo(): string {
 }
 
 export default function MockAuthProvider({ children }: { children: React.ReactNode }) {
+  const router = useRouter();
+  // As Clerk signs in and out: within the page. Until the next page is there
+  // nobody knows who it is (a sooner word would have /app's gate go to the
+  // sign-in page).
+  const [onTheWay, startNavigation] = useTransition();
+  const arrived = useRef<(() => void) | null>(null);
+
   useEffect(() => {
-    let lastUser: string | null = null;
-    const sync = () => {
-      const u = readTestUser();
-      // Switched users without signing out: drop the previous user's /me.
-      if (lastUser !== null && lastUser !== (u?.id ?? null)) clearMe();
-      lastUser = u?.id ?? null;
-      registerTokenGetter(u ? async () => testUserHeader(u) : null);
-      publishAuthState({
-        loaded: true,
-        failed: false,
-        signedIn: Boolean(u),
-        userId: u?.id ?? null,
-        email: u?.email ?? null,
+    change = (user, to) => {
+      setTestUser(user);
+      publishAuthState({ loaded: false, signedIn: false, userId: null, email: null });
+      return new Promise((resolve) => {
+        arrived.current = resolve;
+        startNavigation(() => router.push(to));
       });
-      if (u) {
-        signedInAfter(u.id);
-        adoptLegacyLocalData(u.id);
-        void getAuthToken();
-        void refreshMe();
-      } else {
-        clearMe();
-      }
     };
-    sync();
+    registerSignOut((to) => change!(null, to));
+    return () => {
+      change = null;
+      registerSignOut(null);
+    };
+  }, [router]);
+
+  useEffect(() => {
+    if (onTheWay || !arrived.current) return;
+    tell();
+    arrived.current();
+    arrived.current = null;
+  }, [onTheWay]);
+
+  useEffect(() => {
+    tell();
     const onStorage = (e: StorageEvent) => {
-      if (e.key === TEST_USER_KEY) sync();
+      if (e.key === TEST_USER_KEY) tell();
     };
     // The backend said 401 while signed out: to the sign-in page.
     const onAuthRequired = () => {
       if (!getAuthState().signedIn) window.location.assign(signInHref());
     };
-    registerSignOut(signOutTo);
-    window.addEventListener(EVENT, sync);
     window.addEventListener("storage", onStorage);
     window.addEventListener(AUTH_REQUIRED_EVENT, onAuthRequired);
     return () => {
-      window.removeEventListener(EVENT, sync);
       window.removeEventListener("storage", onStorage);
       window.removeEventListener(AUTH_REQUIRED_EVENT, onAuthRequired);
       registerTokenGetter(null);
-      registerSignOut(null);
     };
   }, []);
   return <>{children}</>;
@@ -125,14 +145,10 @@ const box = {
 
 /** The sign-in / sign-up page of test auth: pick a test user. */
 export function MockSignIn({ mode }: { mode: "sign-in" | "sign-up" }) {
-  const router = useRouter();
   const [id, setId] = useState("test_user");
   const [plan, setPlan] = useState("");
   const [email, setEmail] = useState("");
-  const signIn = (u: TestUser) => {
-    setTestUser(u);
-    router.replace(returnTo());
-  };
+  const signIn = (u: TestUser) => void change?.(u, returnTo());
   return (
     <div data-testid="mock-sign-in" className="flex w-full max-w-[400px] flex-col gap-3 rounded-2xl p-6" style={box}>
       <div className="text-lg font-bold">{mode === "sign-in" ? "Sign in" : "Sign up"} · test auth</div>
@@ -225,7 +241,7 @@ export function MockUserButton({ large = false }: { large?: boolean }) {
       <button
         data-testid="mock-sign-out"
         // (Clerk's afterSignOutUrl.)
-        onClick={() => signOutTo("/")}
+        onClick={() => void signOutTo("/")}
         className={large ? "min-h-11 rounded-full px-3" : "rounded-full px-2 py-1"}
         style={{ ...box, background: "var(--surface-2)" }}
       >

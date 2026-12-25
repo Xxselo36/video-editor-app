@@ -1131,6 +1131,10 @@ def test_other_ffmpeg_failures_are_still_retried(leader, analysis, payload,
     # sound, no picture
     (pipeline.NoVideoError("ffmpeg orientation-normalize: no video stream, "
                            "only audio"), "no_video"),
+    # more pixels than are taken (backend/length_cap.py)
+    (pipeline.PictureTooLargeError("ffmpeg orientation-normalize: more "
+                                   "pixels than are taken"),
+     "picture_too_large"),
 ])
 def test_an_upload_without_a_usable_picture_fails_at_once(
         leader, analysis, auth_on, exc, job_code):

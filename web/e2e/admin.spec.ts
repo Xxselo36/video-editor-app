@@ -594,7 +594,7 @@ test.describe("the users", () => {
     const asked = page.getByTestId("admin-delete-question");
     await expect(asked).toHaveText(
       `${testEmail("lena")} ganz löschen?Alle Projekte und Videos sind weg.` +
-        "Damit ist auch die Anmeldung weg, und die Adresse steht nicht mehr auf der Beta-Liste.AbbrechenKonto löschen",
+        "Damit ist auch die Anmeldung weg, und die Adresse steht nicht mehr auf der Beta-Liste, außer ein anderes Konto nutzt sie auch.AbbrechenKonto löschen",
     );
     await expect(asked.getByRole("button", { name: "Abbrechen" })).toBeFocused();
     await page.keyboard.press("Escape");

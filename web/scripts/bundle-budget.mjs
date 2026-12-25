@@ -14,6 +14,9 @@
  * Budgets (KB gz) in BUDGETS below; a route over its budget fails the
  * run (exit 1). Routes without a budget are only reported.
  *
+ * So does a build with a server action: ours has none, and a package that
+ * brings one gets a stand-in (next.config.ts turbopack.resolveAlias).
+ *
  * Usage: node scripts/bundle-budget.mjs [--json] [--dir .next]
  */
 import fs from "node:fs";
@@ -92,6 +95,12 @@ export function measure(dir = path.join(WEB, ".next")) {
   return out.sort((a, b) => a.route.localeCompare(b.route));
 }
 
+/** The server actions of a build, by name and file. */
+export function serverActions(dir) {
+  const { node, edge } = JSON.parse(fs.readFileSync(path.join(dir, "server", "server-reference-manifest.json"), "utf8"));
+  return Object.values({ ...node, ...edge }).map((a) => `${a.exportedName} (${a.filename})`);
+}
+
 function main(argv) {
   const dirArg = argv.indexOf("--dir");
   const dir = dirArg >= 0 ? path.resolve(argv[dirArg + 1]) : path.join(WEB, ".next");
@@ -101,9 +110,11 @@ function main(argv) {
   }
   const rows = measure(dir);
   const over = rows.filter((r) => r.budget !== null && r.kb > r.budget);
+  const actions = serverActions(dir);
+  const failed = over.length || actions.length ? 1 : 0;
   if (argv.includes("--json")) {
-    console.log(JSON.stringify({ rows, over: over.map((r) => r.route) }, null, 2));
-    return over.length ? 1 : 0;
+    console.log(JSON.stringify({ rows, over: over.map((r) => r.route), actions }, null, 2));
+    return failed;
   }
   console.log("First-load JS (gzip):");
   for (const r of rows) {
@@ -114,8 +125,12 @@ function main(argv) {
       console.log(`::error title=Bundle budget::${r.route} loads ${r.kb} KB gz, budget ${r.budget} KB`);
     }
   }
-  console.log(over.length ? `bundle budget FAILED: ${over.map((r) => r.route).join(", ")}` : "bundle budget passed");
-  return over.length ? 1 : 0;
+  if (actions.length) {
+    const what = `the build has a server action: ${actions.join(", ")}`;
+    console.log(process.env.GITHUB_ACTIONS ? `::error title=Server action::${what}` : `✗ ${what}`);
+  }
+  console.log(failed ? `bundle budget FAILED: ${[...over.map((r) => r.route), ...actions].join(", ")}` : "bundle budget passed");
+  return failed;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {

@@ -135,4 +135,34 @@ test.describe("editor autosave", () => {
       [23, 30],
     ]);
   });
+
+  test("a server that asks to wait (429): refused text and cuts go again, also once the editor is left", async ({ page, stub }) => {
+    const job = await stub.seed("review", { proxy: "on" });
+    const refused = { phrases: 0, "edit-segments": 0 };
+    await page.route(new RegExp(`/jobs/${job.id}/(phrases|edit-segments)$`), (route) => {
+      const kind = route.request().url().split("/").pop() as keyof typeof refused;
+      if (route.request().method() !== "POST" || refused[kind] >= 2) return route.continue();
+      refused[kind]++;
+      return route.fulfill({
+        status: 429,
+        headers: { "access-control-allow-origin": "*", "retry-after": "1" },
+        json: { detail: "too_many_requests", code: "too_many_requests" },
+      });
+    });
+    await openWithStorage(page, "/app", { [ACTIVE_JOBS]: [card(job.id, "reviewing", "test.mp4")] });
+    await openFromDashboard(page, "test.mp4");
+    await deleteClip(page, 1);
+    await page.getByTestId("editor-tab-transcript").click();
+    await page.getByTestId("transcript-line").first().getByRole("textbox").fill("Satz eins korrigiert.");
+    await expect.poll(() => refused.phrases, SAVED).toBeGreaterThan(0);
+    await leave(page);
+    const lines = async () => (await (await stub.api.get(`/jobs/${job.id}/subtitles`)).json()).phrases as { text: string }[] | null;
+    await expect.poll(async () => (await lines())?.[0]?.text, { timeout: 15_000 }).toBe("Satz eins korrigiert.");
+    await expect.poll(() => stub.timeline(job.id), SAVED).toEqual([
+      [0, 6],
+      [15, 22],
+      [23, 30],
+    ]);
+    expect(refused).toEqual({ phrases: 2, "edit-segments": 2 });
+  });
 });

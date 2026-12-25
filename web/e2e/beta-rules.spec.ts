@@ -31,6 +31,10 @@ const DAY = 86_400;
  *  the server refuses from 26 hours after the date on, and the sweep
  *  deletes from 36 on (backend/jobs.py). */
 const EDIT_OVER = 30 * DAY + 30 * 3600;
+/** So long ago that `left` of its `of` days are left. (The server gives an
+ *  hour more, backend/jobs.py CLOCKS_GO_BACK_S: late in the evening that is
+ *  another day.) */
+const daysLeft = (left: number, of: number) => (of - left) * DAY + 3600;
 
 const note = (page: Page) => page.getByTestId("exports-note");
 const exportButton = (page: Page) => page.getByTestId("preview-finish");
@@ -419,7 +423,7 @@ test.describe("30 days to edit, the finished video 90 days after the last export
     const user = await member(page, stub);
     const own = { owner: user.id };
     const fresh = await stub.seed("review_speech", { ...own, filename: "Neu.mp4", age_s: 2 * DAY });
-    const soon = await stub.seed("review_speech", { ...own, filename: "Bald.mp4", age_s: 28 * DAY });
+    const soon = await stub.seed("review_speech", { ...own, filename: "Bald.mp4", age_s: daysLeft(2, 30) });
     const done = await stub.seed("done", { ...own, filename: "Fertig.mp4", age_s: 2 * DAY });
     // All its exports used: there is nothing left to edit it for.
     const used = await stub.seed("done", { ...own, filename: "Dreimal.mp4", age_s: 2 * DAY, renders_ok: 3 });
@@ -621,7 +625,7 @@ test.describe("30 days to edit, the finished video 90 days after the last export
     const user = await member(page, stub);
     const own = { owner: user.id };
     const done = await stub.seed("done", { ...own, filename: "Fertig.mp4", age_s: 2 * DAY });
-    await stub.seed("done", { ...own, filename: "Bald.mp4", age_s: 100 * DAY, exported_ago_s: 87 * DAY });
+    await stub.seed("done", { ...own, filename: "Bald.mp4", age_s: 100 * DAY, exported_ago_s: daysLeft(3, 90) });
     await page.goto("/app/library?editor=v1");
     const expiry = (name: string) => page.getByTestId("library-card").filter({ hasText: name }).getByTestId("library-card-expiry");
     await expect(expiry("Fertig.mp4")).toHaveText(`Download until ${await dayOf(page, (await stub.job(done.id))!.keep_until)}`, {

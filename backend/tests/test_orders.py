@@ -13,7 +13,7 @@ import time
 import pytest
 
 from backend import (accounts, billing, contract_loop, contract_texts,
-                     contracts, mailer, orders, plan_change)
+                     contracts, identity, mailer, orders, plan_change)
 from conftest import add_sub
 from fakes import deliver, pdf_text, post_event
 
@@ -698,6 +698,93 @@ def test_the_pause_after_a_withdrawal(shop, add_contract, click, clock,
         assert r.json()["params"]["until"] == accounts.iso(
             clock.now + 30 * 86400)
     assert click().status_code == 200       # off unless it is set
+
+
+@pytest.fixture
+def withdraws(client, bearer, monkeypatch):
+    """withdraws(user, email): with the button in the account; without a
+    `user` with the form, for the owner to look at."""
+    monkeypatch.setenv("CLEO_ADMIN_TOKEN", "admin-token")
+
+    def _say(user: str | None, email: str) -> dict:
+        r = client.post("/contract/withdraw", headers=bearer(user) if user
+                        else {}, json={"name": "Lena Beispiel", "lang": "de",
+                                       "email": email,
+                                       "token": contracts.new_id("tab")})
+        assert r.status_code == 200, r.text
+        return r.json()["effect"]
+    return _say
+
+
+def paused(r) -> str | None:
+    """Until when somebody can't order; None: they just have."""
+    if r.status_code == 200:
+        return None
+    assert (r.status_code, r.json()["code"]) == (409, "order_pause"), r.text
+    return r.json()["params"]["until"]
+
+
+@pytest.mark.parametrize("then", ["another spelling", "made again"])
+def test_the_pause_is_the_persons(client, shop, add_contract, click, clock,
+                                  monkeypatch, fake_clerk, bearer, withdraws,
+                                  then):
+    """One mailbox is one person, however its address is written and
+    whichever account they order with, also after the first was deleted."""
+    monkeypatch.setenv("CLEO_REORDER_PAUSE_DAYS", "30")
+    first = "cleo_review+1@gmail.com"
+    fake_clerk.set("user_a", first)
+    fake_clerk.set("user_b", "Cleo_Review@googlemail.com")
+    fake_clerk.set("user_m", "mia@example.com")
+    add_contract("user_a", "studio", email=first,
+                 email_norm=identity.normalize_email(first))
+    assert withdraws("user_a", first)["code"] == "refund"
+    until = accounts.iso(clock.now + 30 * 86400)
+    clock.forward(days=1)
+    if then == "made again":
+        assert client.post("/me/delete", headers=bearer("user_a"),
+                           json={"confirm": True}).json() == {"done": True}
+        fake_clerk.set("user_b", first)
+    assert paused(click("user_b", email=None)) == until
+    assert paused(click("user_m", email=None)) is None
+    clock.forward(days=29)
+    assert paused(click("user_b", email=None)) is None
+
+
+def test_the_pause_after_an_account_was_deleted_first(
+        client, shop, add_contract, click, clock, monkeypatch, fake_clerk,
+        bearer, withdraws):
+    """Their plan ended with the account, and they withdraw after that. The
+    owner looks at it: the pause holds from the day it came in, and once the
+    money goes back; not when the owner finds that it was nobody's."""
+    monkeypatch.setenv("CLEO_REORDER_PAUSE_DAYS", "30")
+    for user in ("user_a", "user_new"):
+        fake_clerk.set(user, "lena@example.com")
+    add_contract("user_a", "studio", email="lena@example.com",
+                 email_norm="lena@example.com")
+    assert client.post("/me/delete", headers=bearer("user_a"), json={
+        "confirm": True, "end_plan": True}).json() == {"done": True}
+
+    def page() -> str | None:
+        return paused(client.get("/billing/order?plan=pro",
+                                 headers=bearer("user_new")))
+
+    def decides(action: str) -> None:
+        [case] = client.get("/admin/contracts?view=open", headers={
+            "X-Admin-Token": "admin-token"}).json()["cases"]
+        assert client.post("/admin/contracts/act", headers={
+            "X-Admin-Token": "admin-token"}, json={
+                "id": case["id"], "action": action}).status_code == 200
+    assert page() is None
+    clock.forward(days=1)
+    withdraws(None, "lena@example.com")
+    assert page() == accounts.iso(clock.now + 30 * 86400)
+    decides("dismiss")
+    assert page() is None
+    clock.forward(days=1)
+    withdraws(None, "Lena@example.com")
+    clock.forward(days=1)
+    decides("withdraw_now")
+    assert page() == accounts.iso(clock.now + 30 * 86400)
 
 
 # ── the page after Stripe ────────────────────────────────────────────

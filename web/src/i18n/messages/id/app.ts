@@ -100,6 +100,7 @@ export const idApp: Partial<Record<AppKey, string>> = {
   "app.errors.fileTooLargeHint": "Dalam 1080p 30\u00a0fps, satu jam penuh bisa muat.",
   "app.errors.fileTooLargeMax":
     "File ini lebih dari {max}\u00a0GB. Potong videonya atau ekspor dengan ukuran lebih kecil.",
+  "app.errors.pictureTooLarge": "Resolusi video ini terlalu tinggi. 8K bisa hingga 30\u00a0fps, 4K hingga 120\u00a0fps. Ekspor dengan ukuran lebih kecil, misalnya dalam 4K.",
   "app.errors.videoTooLong": "Video ini berdurasi {length}\u00a0menit. Hingga {light}\u00a0menit hanya bisa dalam 1080p 30\u00a0fps, selain itu hingga\u00a0{max}. Pendekkan atau bagi videonya.",
   "app.errors.videoTooLongLight": "Video ini berdurasi {length}\u00a0menit. Batasnya\u00a0{max}. Pendekkan atau bagi videonya.",
   "app.errors.videoTooLongMax":

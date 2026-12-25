@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, NamedTuple
 
-from backend import errors
+from backend import errors, length_cap
 from src.ffmpeg_utils import (
     BT709_TV_ARGS,
     BT709_TV_TAGS,
@@ -29,8 +29,13 @@ from src.ffmpeg_utils import (
     ffmpeg_cause,
     get_ffmpeg_path,
     get_ffprobe_path,
+    is_sound_format,
+    other_format,
+    scale_to_fit,
     source_colors,
     to_bt709_tv,
+    undecoded_size,
+    upload_input,
 )
 
 
@@ -139,7 +144,7 @@ def _probe_hdr(input_path: str) -> bool:
         "-select_streams", "v:0",
         "-show_entries", "stream=color_transfer,color_primaries",
         "-of", "default=noprint_wrappers=1:nokey=1",
-        input_path,
+        *upload_input(input_path),
     ]
     try:
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
@@ -220,7 +225,8 @@ def _display_size(path: str) -> tuple[int, int] | None:
         r = subprocess.run(
             [get_ffprobe_path(), "-v", "error", "-select_streams", "v:0",
              "-show_entries", "stream=width,height:stream_tags=rotate"
-             ":stream_side_data=rotation", "-of", "json", path],
+             ":stream_side_data=rotation", "-of", "json",
+             *upload_input(path)],
             capture_output=True, text=True, timeout=15)
         stream = (json.loads(r.stdout or "{}").get("streams") or [{}])[0]
         w, h = int(stream["width"]), int(stream["height"])
@@ -407,7 +413,7 @@ def _precheck_audio(input_path: str, max_seconds: float | None = None,
     """
     cmd = [
         get_ffmpeg_path(), "-hide_banner",
-        "-i", input_path,
+        *upload_input(input_path),
         *(["-map", f"0:{int(audio)}"] if audio is not None else []),
         "-af", "volumedetect",
         "-vn", "-sn", "-dn",
@@ -454,14 +460,7 @@ def _precheck_audio(input_path: str, max_seconds: float | None = None,
 # — about 7x less CPU per save than decoding the 1080p/4K mezzanine;
 # the render keeps using the normalized file. See preview_source().
 PROXY_NAME = "proxy.mp4"
-_PROXY_MAX_SIDE = 720
-# Long side capped, aspect kept, even sizes. (Unlike the if(gt())/
-# if(gt()) pair used elsewhere this also caps square video, where
-# both sides would be -2 = "keep the input size".)
-_PROXY_SCALE = (
-    f"scale=w='if(gte(iw,ih),min({_PROXY_MAX_SIDE},iw),-2)':"
-    f"h='if(gte(iw,ih),-2,min({_PROXY_MAX_SIDE},ih))'"
-)
+_PROXY_SCALE = scale_to_fit(720)
 
 
 # The mezz family (normalize without a cfr_rate, proxy, centre crop):
@@ -601,6 +600,14 @@ class NoVideoError(UnusableMediaError):
     code = "no_video"
 
 
+class PictureTooLargeError(UnusableMediaError):
+    """More pixels than are taken (backend/length_cap.py
+    Picture.too_large) in an upload POST /jobs couldn't look at: refused
+    here, before the work, refunded."""
+
+    code = "picture_too_large"
+
+
 class NoDecoderError(UnusableMediaError):
     """The only picture is in a codec ffmpeg knows but this build can't
     decode (EVC, JPEG XS, …), or the only sound (Apple's positional
@@ -727,8 +734,8 @@ def _first_frame(input_path: str, spec: str) -> tuple[bool, str | None]:
     (_streams_for then maps ffmpeg's first streams, and a failing
     normalize is retried as ours)."""
     cmd = [get_ffmpeg_path(), "-hide_banner", "-v", "error", "-nostdin",
-           *_threads(), "-i", input_path, "-map", spec, "-frames:v", "1",
-           "-f", "framecrc", "-"]
+           *_threads(), *upload_input(input_path), "-map", spec,
+           "-frames:v", "1", "-f", "framecrc", "-"]
     try:
         r = subprocess.run(cmd, capture_output=True, text=True,
                            errors="replace", timeout=120)
@@ -765,7 +772,7 @@ def _has_packet(input_path: str, spec: str) -> bool:
     tell (it failed, was stopped): the stream is taken as before, and
     the normalize says what's wrong."""
     cmd = [get_ffmpeg_path(), "-hide_banner", "-v", "error", "-nostdin",
-           "-i", input_path, "-map", spec, "-c", "copy",
+           *upload_input(input_path), "-map", spec, "-c", "copy",
            # a packet before the first keyframe counts too
            "-copyinkf", "-frames", "1", "-f", "framecrc", "-"]
     try:
@@ -815,7 +822,7 @@ def _ffmpeg_numbering(input_path: str) -> dict[int, _Listed] | None:
         # errors="replace": the dump is the upload's bytes as they are
         # (an AVI's Latin-1 title)
         r = subprocess.run([get_ffmpeg_path(), "-hide_banner", "-nostdin",
-                            "-i", input_path], capture_output=True,
+                            *upload_input(input_path)], capture_output=True,
                            text=True, errors="replace", timeout=60)
     except (OSError, subprocess.SubprocessError):
         return None
@@ -912,18 +919,31 @@ def _pick_streams(input_path: str) -> _Picked:
     Indexes are the normalize's ffmpeg's (_ffmpeg_index): a stream it
     doesn't list is never picked.
 
-    Raises UnusableMediaError (or a subclass) when no video decodes or
-    the only sound doesn't, and RuntimeError when ffprobe can't read the
-    file at all."""
+    Raises UnusableMediaError (or a subclass) when the file is of another
+    kind (UPLOAD_FORMATS), its picture is larger than what is taken
+    (backend/length_cap.py), no video decodes or the only sound doesn't,
+    and RuntimeError when ffprobe can't read the file at all."""
     r = subprocess.run(
         [get_ffprobe_path(), "-v", "error",
          "-show_entries",
-         "stream=index,id,codec_type,codec_name,width,height,channels,"
-         "sample_rate:stream_disposition",
-         "-of", "json", input_path],
+         f"stream=index,id,codec_name,channels,sample_rate,"
+         f"{length_cap.STREAM_FIELDS}:stream_disposition",
+         "-of", "json", *upload_input(input_path)],
         capture_output=True, text=True, timeout=60,
     )
+    streams = length_cap.streams_of(r)
+    picture = length_cap.picture_of(streams)
+    if picture is not None and picture.too_large:
+        raise PictureTooLargeError(
+            "ffmpeg orientation-normalize: more pixels than are taken")
     if r.returncode != 0:
+        kind = other_format(r.stderr)
+        if is_sound_format(kind):
+            raise NoVideoError(
+                "ffmpeg orientation-normalize: a file of sound alone")
+        if kind:
+            raise UnusableMediaError(
+                "ffmpeg orientation-normalize: not a video file")
         raise RuntimeError(f"ffprobe failed (exit {r.returncode})")
     no_decoder = _without_decoder(get_ffmpeg_path())
     listed = _ffmpeg_numbering(input_path)
@@ -938,7 +958,7 @@ def _pick_streams(input_path: str) -> _Picked:
     mute: list[str] = []
     # a picture stream exists, decodable or not (else: an audio file)
     pictures = False
-    for st in json.loads(r.stdout or "{}").get("streams") or []:
+    for st in streams or []:
         disp = st.get("disposition") or {}
         name = str(st.get("codec_name") or "")
         known = name not in _UNNAMED
@@ -1195,7 +1215,8 @@ def _promised_seconds(path: str) -> float:
     of a longer recording): its start is taken off."""
     r = subprocess.run(
         [get_ffprobe_path(), "-v", "error", "-show_entries",
-         "format=format_name,start_time,duration", "-of", "json", path],
+         "format=format_name,start_time,duration", "-of", "json",
+         *upload_input(path)],
         capture_output=True, text=True, timeout=30)
     try:
         fmt = json.loads(r.stdout or "{}").get("format") or {}
@@ -1292,11 +1313,8 @@ def _normalize_orientation(
     # 320k that's transparent for speech. Audio the MP4 can't hold (AMR,
     # A-law, WMA, …) is AAC 320k here: copied, it failed the normalize.
     # Cap longest side at `max_side`: 1920, 1080p (no upload is analysed
-    # larger). Aspect ratio preserved. Even/odd-safe via -2.
-    scale_filter = (
-        f"scale='if(gt(iw,ih),min({max_side},iw),-2)':"
-        f"'if(gt(ih,iw),min({max_side},ih),-2)'"
-    )
+    # larger), also a square one's.
+    scale_filter = scale_to_fit(max_side)
     if streams is None:
         streams = _streams_for(input_path)
 
@@ -1311,7 +1329,7 @@ def _normalize_orientation(
     # alike: only tagged (TO_BT709_TV there measured 0.71 mean RGB from
     # the tonemap's own RGB where it gives 0.66).
     to_tv = (f"format=yuv420p,{BT709_TV_TAGS}" if is_hdr
-             else to_bt709_tv(source_colors(input_path)))
+             else to_bt709_tv(source_colors(input_path, upload=True)))
     vf = _normalize_vf(scale_filter, is_hdr, to_tv)
     cut = ["-t", f"{max_seconds:.3f}"] if max_seconds else []
     cfr = ["-fps_mode", "cfr", "-r", cfr_rate] if cfr_rate else _CFR_OWN_RATE
@@ -1347,7 +1365,7 @@ def _normalize_orientation(
     # -v error: stderr (the failure's message, job.error) holds ffmpeg's
     # errors only — not its dump of the upload (title, GPS position, …).
     head = [get_ffmpeg_path(), "-hide_banner", "-v", "error", "-y",
-            *_threads(), "-i", input_path]
+            *_threads(), *upload_input(input_path)]
     main_out = [
         # 'fast' preset + crf 18 — the normalized file is re-encoded
         # during burn, so investing extra encode time here pays off in
@@ -1415,6 +1433,10 @@ def _normalize_orientation(
     cmd = [*head, "-map", v_in, *a_map, "-vf", vf, *main_out]
     result = run(cmd)
     if result.returncode != 0:
+        if undecoded_size(result.stderr):
+            # (ffprobe couldn't read it, or it grows on the way.)
+            raise PictureTooLargeError(
+                "ffmpeg orientation-normalize: more pixels than are taken")
         tail = result.stderr[-800:] if result.stderr else "(no stderr)"
         raise RuntimeError(
             f"ffmpeg orientation-normalize failed (hdr={is_hdr}):\n{tail}"
@@ -1448,7 +1470,7 @@ def _video_rates(path: str) -> tuple[float | None, float | None]:
         r = subprocess.run(
             [get_ffprobe_path(), "-v", "error", "-select_streams", "V",
              "-show_entries", "stream=avg_frame_rate,r_frame_rate",
-             "-of", "json", path],
+             "-of", "json", *upload_input(path)],
             capture_output=True, text=True, timeout=30)
         streams = json.loads(r.stdout or "{}").get("streams") or []
     except Exception:
@@ -1576,7 +1598,8 @@ def filmstrip_plan(duration: float) -> tuple[int, float]:
 def _media_duration(path: str) -> float:
     r = subprocess.run(
         [get_ffprobe_path(), "-v", "error", "-show_entries",
-         "format=duration", "-of", "default=nw=1:nk=1", path],
+         "format=duration", "-of", "default=nw=1:nk=1",
+         *upload_input(path)],
         capture_output=True, text=True, timeout=30)
     try:
         return float((r.stdout or "").strip())
@@ -1665,9 +1688,9 @@ def _ascending_runs(
     return runs
 
 
-# Cap the preview at 720p on the longest side so iOS Safari can play it
-# inline — 4K MP4s often fail to start on the phone.
-_PREVIEW_SCALE = "scale='if(gt(iw,ih),720,-2)':'if(gt(ih,iw),720,-2)'"
+# The preview is 720 px on its longest side (a square one on both) so iOS
+# Safari can play it inline — 4K MP4s often fail to start on the phone.
+_PREVIEW_SCALE = "scale=w='if(gte(iw,ih),720,-2)':h='if(gte(iw,ih),-2,720)'"
 
 # The concat demuxer ends a segment at the first packet of ANY stream
 # whose decoding timestamp reaches its outpoint; read this far past the
@@ -3426,11 +3449,13 @@ def _modal_give_up(exc: BaseException, phase: str) -> tuple[str, str] | None:
     problem another spawn won't fix — or rendering far slower than
     normal, and a retry would double the worst-case wait (2 × ~32 min)
     while the user stares at a progress bar. Same for Modal's own
-    FunctionTimeoutError: the same render hits the same cap again."""
+    FunctionTimeoutError and for the time limits inside a v2 render
+    (captions_v2.CaptionTimeoutError): the same render hits the same cap
+    again."""
     if isinstance(exc, _ModalGiveUp):
         return exc.code, str(exc)
     name = type(exc).__name__
-    if name == "FunctionTimeoutError":
+    if name in ("FunctionTimeoutError", "CaptionTimeoutError"):
         return "render_timeout", f"{name}: {exc}"
     if name in _MODAL_UNAVAILABLE or (name == "NotFoundError"
                                       and phase != "download"):

@@ -43,7 +43,7 @@ import {
   recordPct,
   type UploadRecord,
 } from "@/lib/uploadResume";
-import { abortResumable, keepParts, resumableProgress, uploadResumable, uploadSingle } from "@/lib/chunkedUpload";
+import { abortResumable, keepParts, resumableProgress, uploadResumable, uploadSingle, wakeUploads } from "@/lib/chunkedUpload";
 import { noteAnswer, _resetServerClock } from "@/lib/serverClock";
 import { stoppedTileShowsError } from "@/features/upload/useResumable";
 import { movie, noise } from "./__tests__/mp4Fixtures";
@@ -655,6 +655,35 @@ describe("uploadResumable", () => {
     ctl.abort();
     await expect(up).rejects.toMatchObject({ name: "AbortError" });
     expect(store.has(fp)).toBe(true);
+  });
+
+  it("a 429 on the way (too many requests from this address) is waited out: the upload goes on to its end", async () => {
+    const bytes = content(size, 14);
+    const fp = (await fingerprint(fileOf(bytes, "a", 1)))!;
+    store.set(fp, record(fp, { size, part_size: part, parts_total: total }));
+    // Each call is refused once.
+    const refused = new Set<string>();
+    answer = (path, body) => {
+      if (path.startsWith("/uploads/multipart/") && !refused.has(path)) {
+        refused.add(path);
+        return json({ detail: "too_many_requests", code: "too_many_requests" }, 429);
+      }
+      if (path === "/uploads/multipart/parts") return json({ parts: [] });
+      if (path === "/uploads/multipart/sign") {
+        return json({ parts: (body.part_numbers as number[]).map((n) => ({ part_number: n, url: `https://r2/k?partNumber=${n}` })) });
+      }
+      if (path === "/uploads/multipart/complete") return json({ storage_key: "uploads/k.mov", size });
+      return json({}, 500);
+    };
+    const hurry = setInterval(wakeUploads, 5); // (not the seconds between the tries)
+    try {
+      const res = await uploadResumable({ file: fileOf(bytes, "a", 1) });
+      expect(res.storage_key).toBe("uploads/x.mov"); // (the one it goes on with)
+    } finally {
+      clearInterval(hurry);
+    }
+    expect([...refused].sort()).toEqual(["complete", "parts", "sign"].map((c) => `/uploads/multipart/${c}`));
+    expect(puts).toHaveLength(total);
   });
 });
 

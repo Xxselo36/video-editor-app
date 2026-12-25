@@ -1,6 +1,10 @@
 # Test-only dependencies (never installed in the image). On top of
-# backend/requirements.txt:
-#   pip install -r backend/requirements.txt -r backend/requirements-dev.txt
+# backend/requirements.txt, in the locked versions (Python 3.13, Linux):
+#   pip install --require-hashes -c backend/requirements.lock \
+#       -c backend/requirements-dev.lock \
+#       --build-constraint backend/requirements.lock \
+#       -r backend/requirements.txt -r backend/requirements-dev.txt
+# Elsewhere without the locks: only the two -r.
 # CI: .github/workflows/backend.yml (and web.yml, for the stub backend).
 pytest>=8.3
 # FastAPI's TestClient.

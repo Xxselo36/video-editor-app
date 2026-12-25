@@ -43,6 +43,7 @@ export const CONTENT_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "file_too_large",
   "no_audio",
   "no_video",
+  "picture_too_large",
   "unreadable_video",
   "video_too_long",
   "video_too_short",
@@ -56,6 +57,7 @@ export const CAPACITY_CODES: ReadonlySet<string> = new Set([
   "server_busy",
   "server_storage_full",
   "too_many_active_jobs",
+  "too_many_requests",
   "too_many_uploads",
   "usage_limit",
 ]);

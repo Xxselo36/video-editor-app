@@ -530,7 +530,8 @@ export async function uploadResumable(opts: UploadOptions): Promise<UploadResult
   };
   /** An API call that waits out a network error, a hung request (60 s,
    *  or cut when the page comes back) and, `busy`, a 502 / 503 / 504
-   *  while the backend restarts — instead of failing. */
+   *  while the backend restarts or a 429 (too many requests from this
+   *  address at the moment) — instead of failing. */
   const call = async (
     path: string,
     body: unknown,
@@ -541,7 +542,7 @@ export async function uploadResumable(opts: UploadOptions): Promise<UploadResult
       for (let n = 1; ; n++) {
         try {
           const a = await attemptJson(path, body, signal, ms, kick);
-          if (!busy || ![502, 503, 504].includes(a.r.status)) return a;
+          if (!busy || ![429, 502, 503, 504].includes(a.r.status)) return a;
         } catch {
           // A network error, no token (offline), or cut: hung.
           if (signal.aborted) throw abortError();

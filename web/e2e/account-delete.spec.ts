@@ -401,6 +401,7 @@ test.describe("while plans are sold", SALE, () => {
     await row(page).click();
     const other = plan(page).getByRole("listitem").first();
     await expect(other).toHaveText("Kündigst du ihn stattdessen, endet er auch sofort. Dein Konto und deine Projekte bleiben.Verträge hier kündigen");
+    await page.waitForTimeout(500); // (sooner it is the second tap of a double tap: double-tap.spec)
     await other.getByRole("link").click();
     await page.getByRole("button", { name: "Jetzt kündigen" }).click();
     await expect(page.getByRole("main")).toContainText("Dein Vertrag ist beendet. Es wird nichts mehr abgebucht.", { timeout: 30_000 });

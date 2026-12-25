@@ -1,4 +1,5 @@
-"""The length cap of an upload, by its picture (web launch, P1).
+"""The length cap of an upload, by its picture (web launch, P1), and the
+largest picture that is taken at all.
 
 Two classes of source, by what the analysis costs per minute:
 
@@ -46,14 +47,30 @@ what is too long for either class and holds the job to the looser cap
 copy of the file (probe_streams: on the API box, or in the Modal
 container, which reports it with the length it measured) and applies
 that class's cap.
+
+The largest picture (Picture.too_large): MAX_PIXELS a frame and
+MAX_PIXELS_PER_S a second, above everything phones and cameras record (8K
+at 30 frames a second, 4K at 120). More is refused, whatever the length:
+413 picture_too_large at the upload's start by what the browser read, at
+POST /jobs by the header probe; the length gate and the analysis
+(backend/pipeline.py _pick_streams) look again at their own copy, before
+the charge and the work.
 """
 from __future__ import annotations
 
+import json
 import math
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
+from src.ffmpeg_utils import (UPLOAD_MAX_PIXELS, undecoded_size,
+                              upload_input)
+
+# 8K at 30 frames a second and 4K at 120 are 995 million, a recording of
+# a 6K screen at 60 is 1274 million.
+MAX_PIXELS = UPLOAD_MAX_PIXELS
+MAX_PIXELS_PER_S = 1_300_000_000
 LIGHT_MAX_SHORT_SIDE = 1080
 LIGHT_MAX_FPS = 30
 # The caps in minutes while their variables are unset.
@@ -82,10 +99,12 @@ _GUESS_AVG_BELOW = 70.0
 _MAX_SIDE = 65_536
 _MAX_FPS = 1_000.0
 
-# What ffprobe must show for picture_of (with codec_type): the size and
-# both frame rates of every stream, and the dispositions that make a
-# "video" stream a picture that isn't the video (cover art).
-STREAM_FIELDS = "codec_type,width,height,avg_frame_rate,r_frame_rate"
+# What ffprobe must show for picture_of (with codec_type): the size, both
+# frame rates and the number of frames of every stream, and the
+# dispositions that make a "video" stream a picture that isn't the video
+# (cover art).
+STREAM_FIELDS = ("codec_type,width,height,avg_frame_rate,r_frame_rate,"
+                 "nb_frames")
 DISPOSITION_FIELDS = "attached_pic,timed_thumbnails"
 
 
@@ -173,16 +192,25 @@ def cap_settings(settings: dict) -> dict:
 @dataclass(frozen=True)
 class Picture:
     """What decides the class: the short side in pixels and the frame
-    rate (None: not known)."""
+    rate (None: not known). And what is held to the largest picture: the
+    pixels of a frame, and of a second."""
 
     short_side: float | None
     fps: float | None
+    pixels: float | None = field(default=None, compare=False)
+    pixels_per_s: float | None = field(default=None, compare=False)
 
     @property
     def light(self) -> bool:
         return (self.short_side is not None and self.fps is not None
                 and self.short_side <= LIGHT_MAX_SHORT_SIDE
                 and math.floor(self.fps + 0.5) <= LIGHT_MAX_FPS)
+
+    @property
+    def too_large(self) -> bool:
+        """Larger than what is taken? What isn't known passes."""
+        return ((self.pixels or 0) > MAX_PIXELS
+                or (self.pixels_per_s or 0) > MAX_PIXELS_PER_S)
 
 
 def is_light(picture: Picture | None) -> bool:
@@ -236,31 +264,76 @@ def _stream_fps(stream: dict) -> float | None:
     return avg if own is None else max(avg, own)
 
 
+def _sure_fps(stream: dict) -> float | None:
+    """How many frames a second the stream holds, where that is sure: the
+    average of a file that lists its frames (MP4, MOV, AVI), else what
+    both its rates say. None when they disagree: a browser's recording
+    says 30000, a DV tape 60000."""
+    avg = _rate(stream.get("avg_frame_rate"))
+    raw = _rate(stream.get("r_frame_rate"))
+    if _num(stream.get("nb_frames"), math.inf):
+        return avg
+    if avg and raw and abs(avg - raw) / raw <= _RATE_SPREAD:
+        return avg
+    return None
+
+
+def _is_picture(stream: Any) -> bool:
+    """A video stream, but no cover art and no timed thumbnails."""
+    if not isinstance(stream, dict) or stream.get("codec_type") != "video":
+        return False
+    disp = stream.get("disposition")
+    disp = disp if isinstance(disp, dict) else {}
+    return not (disp.get("attached_pic") or disp.get("timed_thumbnails"))
+
+
 def picture_of(streams: Any) -> Picture | None:
     """The picture of a file from ffprobe's stream list (STREAM_FIELDS,
-    DISPOSITION_FIELDS): every video stream counts but cover art and
-    timed thumbnails, and the largest size and highest rate among them
-    decide (one unknown → that field unknown). None when there is no
-    such stream or the list can't be read."""
+    DISPOSITION_FIELDS; streams_of): every video stream counts but cover
+    art and timed thumbnails, and the largest size and highest rate among
+    them decide (one unknown → that field unknown; for the largest
+    picture the known ones). None when there is no such stream or the
+    list can't be read."""
     if not isinstance(streams, list):
         return None
     sides: list[float | None] = []
     rates: list[float | None] = []
-    for s in streams:
-        if not isinstance(s, dict) or s.get("codec_type") != "video":
-            continue
-        disp = s.get("disposition")
-        disp = disp if isinstance(disp, dict) else {}
-        if disp.get("attached_pic") or disp.get("timed_thumbnails"):
-            continue
+    pixels: list[float] = []
+    per_s: list[float] = []
+    for s in filter(_is_picture, streams):
         w = _num(s.get("width"), _MAX_SIDE)
         h = _num(s.get("height"), _MAX_SIDE)
         sides.append(min(w, h) if w and h else None)
         rates.append(_stream_fps(s))
+        if w and h:
+            pixels.append(w * h)
+            per_s.append(w * h * (_sure_fps(s) or 0))
     if not sides:
         return None
     return Picture(None if None in sides else max(s for s in sides if s),
-                   None if None in rates else max(r for r in rates if r))
+                   None if None in rates else max(r for r in rates if r),
+                   max(pixels, default=None), max(per_s, default=None))
+
+
+def streams_of(r: Any) -> list | None:
+    """The stream list of ffprobe's answer `r` (a CompletedProcess of
+    -of json); None when it read none. A picture too large to decode
+    (src/ffmpeg_utils.py upload_input) has no size there, or leaves no
+    list at all: its size is in what ffprobe says of it."""
+    try:
+        streams = (json.loads(r.stdout or "{}").get("streams")
+                   if r.returncode == 0 else None)
+    except (ValueError, AttributeError):
+        streams = None
+    streams = streams if isinstance(streams, list) else None
+    size = undecoded_size(r.stderr)
+    if size is None:
+        return streams
+    named = {"width": size[0], "height": size[1]}
+    if streams is None:
+        return [{"codec_type": "video", **named}]
+    return [{**s, **named} if _is_picture(s) and not s.get("width") else s
+            for s in streams]
 
 
 def probe_streams(path: str, timeout: float = 30) -> list | None:
@@ -269,21 +342,16 @@ def probe_streams(path: str, timeout: float = 30) -> list | None:
     of an undecided upload from its own copy (backend/main.py, the
     queue's worker, the Modal container). None when ffprobe can't read
     it. Never raises."""
-    import json
     import subprocess
+    from src.ffmpeg_utils import get_ffprobe_path
     try:
-        from src.ffmpeg_utils import get_ffprobe_path
-        r = subprocess.run(
+        return streams_of(subprocess.run(
             [get_ffprobe_path(), "-v", "error", "-show_entries",
              f"stream={STREAM_FIELDS}:stream_disposition={DISPOSITION_FIELDS}",
-             "-of", "json", path],
-            capture_output=True, text=True, timeout=timeout)
-        if r.returncode != 0:
-            return None
-        streams = json.loads(r.stdout or "{}").get("streams")
+             "-of", "json", *upload_input(path)],
+            capture_output=True, text=True, timeout=timeout))
     except Exception:
         return None
-    return streams if isinstance(streams, list) else None
 
 
 def picture_from(width: Any, height: Any, fps: Any) -> Picture | None:
@@ -292,5 +360,8 @@ def picture_from(width: Any, height: Any, fps: Any) -> Picture | None:
     it. A missing or junk field is unknown."""
     if width is None and height is None and fps is None:
         return None
-    w, h = _num(width, _MAX_SIDE), _num(height, _MAX_SIDE)
-    return Picture(min(w, h) if w and h else None, _num(fps, _MAX_FPS))
+    w, h, rate = (_num(width, _MAX_SIDE), _num(height, _MAX_SIDE),
+                  _num(fps, _MAX_FPS))
+    if not (w and h):
+        return Picture(None, rate)
+    return Picture(min(w, h), rate, w * h, w * h * (rate or 0))

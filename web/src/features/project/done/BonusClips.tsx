@@ -17,7 +17,7 @@ export function BonusClips({
   job,
   level = 3,
 }: {
-  job: Pick<JobStatus, "id" | "renders_ok" | "hook_clips" | "download_names">;
+  job: Pick<JobStatus, "id" | "renders_ok" | "hook_clips" | "download_names" | "download_token">;
   /** The heading's level under the page's or the sheet's own heading. */
   level?: 2 | 3;
 }) {

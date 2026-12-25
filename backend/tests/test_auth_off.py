@@ -62,7 +62,7 @@ def test_anonymous_flow(client, no_accounts_db, clean_state):
         assert job.source_key == f"jobs/{job_id}/source.mov"
         assert M.media.size(job.source_key) == 4
     else:
-        assert job.input_path.endswith(".MOV")
+        assert job.input_path.endswith(".mov")
     # Forged key gone, and _cost_test too: without the admin token
     # nobody may tag a job as a cost test (its spend would be left out
     # of the daily spend cap; test_cost_test_tag_needs_the_admin_token).

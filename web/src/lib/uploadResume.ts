@@ -50,13 +50,17 @@
  * keep their parts as before and take the hashes from the file now; a
  * record found by the m1 key without hashes keeps none.
  *
+ * Whose it is: with accounts on, the account's that uploaded it (its key
+ * says so). Somebody else who signs in in this browser neither sees it nor
+ * goes on with it, whatever they pick; the server wouldn't take the ticket.
+ *
  * Lifetime: the backend's ticket (`expires_at` of init: up to 7 days, and
  * never longer than the bucket keeps an incomplete upload — backend/
  * uploads.py resume_window_s). Records from before carry no expiry: 23 h
  * after they were written, the ticket lifetime of then.
  */
 
-import { AUTH_ENABLED } from "./auth";
+import { AUTH_ENABLED, getAuthState } from "./auth";
 import { moovFingerprintInput } from "./mp4Moov";
 import { serverNow } from "./serverClock";
 
@@ -200,13 +204,24 @@ const idbBackend: Backend = {
 
 let backend: Backend = idbBackend;
 
+/** An upload of this account? By where the server keeps it (backend/auth.py
+ *  upload_prefix). */
+const isOf = (userId: string, rec: UploadRecord): boolean =>
+  rec.storage_key.startsWith(`uploads/${userId.replace(/[^A-Za-z0-9_-]/g, "-")}/`);
+
+/** An upload of whoever is here: the account that is signed in, or with
+ *  accounts off this browser. */
+function isMine(rec: UploadRecord): boolean {
+  if (!AUTH_ENABLED) return true;
+  const { userId } = getAuthState();
+  return userId !== null && isOf(userId, rec);
+}
+
 /** An account was deleted: the records of its uploads go. What they point to
- *  is gone on the server, with everything under the account's address there
- *  (backend/auth.py upload_prefix). */
+ *  is gone on the server, with everything under the account's address there. */
 export async function forgetUploadsOf(userId: string): Promise<void> {
-  const prefix = `uploads/${userId.replace(/[^A-Za-z0-9_-]/g, "-")}/`;
   for (const rec of await backend.all()) {
-    if (rec.storage_key.startsWith(prefix)) await backend.delete(rec.fp);
+    if (isOf(userId, rec)) await backend.delete(rec.fp);
   }
   changed();
 }
@@ -519,7 +534,7 @@ export async function findRecordMatch(file: File): Promise<RecordMatch | null> {
     if (!key || tried.has(key)) continue;
     tried.add(key);
     const rec = await backend.get(key);
-    if (!rec) continue;
+    if (!rec || !isMine(rec)) continue;
     if (rec.size !== file.size || !recordUsable(rec)) {
       await dropRecord(key);
       continue;
@@ -645,7 +660,7 @@ export async function getRecord(fp: string): Promise<UploadRecord | null> {
   return backend.get(fp);
 }
 
-/** The interrupted uploads of this browser, newest first: not expired
+/** The visitor's interrupted uploads, newest first: not expired
  *  (expired ones are deleted), and not running or held in this page or
  *  another tab (uploadJob holds the bytes until the job exists, also
  *  while it waits for "Let's go"). Also one whose bytes are all stored
@@ -662,7 +677,7 @@ export async function listResumable(now = serverNow()): Promise<ResumableUpload[
       if (typeof fp === "string" && fp) await backend.delete(fp);
       continue;
     }
-    usable.push(r);
+    if (isMine(r)) usable.push(r);
   }
   const elsewhere = await activeElsewhere(usable);
   const tell = locks() !== null;
