@@ -1780,6 +1780,12 @@ _PREVIEW_SCALE = "scale=w='if(gte(iw,ih),720,-2)':h='if(gte(iw,ih),-2,720)'"
 # segment end so no frame of it is cut off (the exact end comes from its
 # `duration` + concatdec_select).
 _CONCAT_SLACK_S = 0.1
+# Every clip of a preview is shown this much late: over what rounding to
+# the file's time step moves it, far under a frame. So a frame exactly
+# where a clip starts is always the clip's, and one exactly where it ends
+# never is. (It went by the rounding of the lengths before it: an edit at
+# the start of a timeline moved single frames at joins all through it.)
+_PREVIEW_LATE_S = 5e-5
 
 # The preview's sound: cut sample-exactly from the source, with the
 # export's fade at every cut (captions_v2.CUT_FADE_S) — no click at a
@@ -2147,21 +2153,27 @@ def _preview_audio(ff: str, input_path: str,
 def _preview_fades(segments: list[tuple[float, float]],
                    effects: list[dict] | None) -> str:
     """The clips' picture fades (to black, as the export) as filters on
-    the concatenated timeline ('' for none), each enabled only over its
-    own stretch."""
+    the concatenated timeline ('' for none), each enabled only over the
+    frames concatdec_select took for its clip: those whose time, in whole
+    microseconds, is from the clip's start to just before the next one's.
+    (A rounding off, a clip's first frame stayed bright
+    before its fade in, or went black with the fade out before it.)"""
     parts: list[str] = []
-    t = 0.0
+    start = 0   # microseconds, as the list has the lengths ("%.6f")
     for (s, e), eff in zip(segments, _fx(effects, len(segments))):
         d = float(e) - float(s)
+        end = start + round(float(f"{d:.6f}") * 1e6)
         fi, fo = _fade_lengths(eff, d)
+        t, till = start / 1e6, end / 1e6
         if fi > 0:
             parts.append(f"fade=t=in:st={t:.6f}:d={fi:.6f}"
-                         f":enable='between(t,{t:.6f},{t + fi:.6f})'")
+                         f":enable='between(t,{t - 5e-7:.7f},"
+                         f"{min(t + fi, till - 5e-7):.7f})'")
         if fo > 0:
-            st = t + d - fo
+            st = till - fo
             parts.append(f"fade=t=out:st={st:.6f}:d={fo:.6f}"
-                         f":enable='between(t,{st:.6f},{t + d:.6f})'")
-        t += d
+                         f":enable='between(t,{st:.6f},{till - 5e-7:.7f})'")
+        start = end
     return "".join(f"{x}," for x in parts)
 
 
@@ -2237,6 +2249,29 @@ def _encode_with_streamed_audio(cmd: list[str], feed: Callable[[Any], None],
         raise RuntimeError(f"ffmpeg preview-cut failed:\n{tail}")
 
 
+def _preview_list(path: str, offset: float,
+                  segments: list[tuple[float, float]]) -> str:
+    """The concat demuxer's list of `segments` of `path`, whose timestamps
+    start at `offset`."""
+    late = _PREVIEW_LATE_S
+    source = os.path.abspath(path).replace("'", "'\\''")
+    return "".join(f"file '{source}'\n"
+                   f"inpoint {max(0.0, offset + float(s) - late):.6f}\n"
+                   f"outpoint {offset + float(e) + _CONCAT_SLACK_S:.6f}\n"
+                   f"duration {float(e) - float(s):.6f}\n"
+                   for s, e in segments)
+
+
+def _preview_filter(colors: dict[str, Any] | None,
+                    segments: list[tuple[float, float]],
+                    effects: list[dict] | None) -> str:
+    """The preview's picture from that list. Limited BT.709 (as _to_tv)
+    before the fades: they fade to that black."""
+    return (f"select=concatdec_select,"
+            f"{to_bt709_tv(colors, untagged=OWN_UNTAGGED)},"
+            f"{_preview_fades(segments, effects)}{_PREVIEW_SCALE}")
+
+
 def _concat_preview(
     ff: str,
     input_path: str,
@@ -2255,18 +2290,12 @@ def _concat_preview(
     job folder, on the work volume)."""
     # inpoints are the container's own timestamps
     offset, colors = _start_time(input_path)
-    source = os.path.abspath(input_path).replace("'", "'\\''")
     out_dir = os.path.dirname(os.path.abspath(output_path))
     work = tempfile.mkdtemp(prefix="cleo_preview_", dir=out_dir)
     try:
         list_path = os.path.join(work, "segments.txt")
         with open(list_path, "w") as f:
-            for s, e in segments:
-                s, e = float(s), float(e)
-                f.write(f"file '{source}'\n"
-                        f"inpoint {offset + s:.6f}\n"
-                        f"outpoint {offset + e + _CONCAT_SLACK_S:.6f}\n"
-                        f"duration {e - s:.6f}\n")
+            f.write(_preview_list(input_path, offset, segments))
         _encode_with_streamed_audio([
             ff, "-y", *_threads(),
             # Keep the demuxer's timestamps: concatdec_select compares
@@ -2278,11 +2307,7 @@ def _concat_preview(
             "-f", "s16le", "-ar", str(_PREVIEW_SR),
             "-ac", str(_PREVIEW_CHANNELS), "-i", "pipe:0",
             "-map", "0:v:0", "-map", "1:a:0",
-            # limited BT.709 (as _to_tv) before the fades: they fade to
-            # that black
-            "-vf", (f"select=concatdec_select,"
-                    f"{to_bt709_tv(colors, untagged=OWN_UNTAGGED)},"
-                    f"{_preview_fades(segments, effects)}{_PREVIEW_SCALE}"),
+            "-vf", _preview_filter(colors, segments, effects),
             # Every frame at its own time: a constant-rate output would
             # shift each segment by up to a frame and a half against
             # the sound (no frame is added or dropped either way).
