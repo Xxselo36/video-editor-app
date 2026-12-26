@@ -142,6 +142,8 @@ def test_an_old_sqlite_file_gains_the_tables(tmp_path, on, capsys):
 
 
 def test_postgres_adds_v7_beside_an_older_container(pg_server, monkeypatch):
+    # (v10 adds a column to an older table: test_modal_month.py.)
+    monkeypatch.setattr(pg, "MIGRATIONS", pg.MIGRATIONS[:9])
     database = pg.Database(pg_server.fresh(), max_size=4)
     try:
         with monkeypatch.context() as old:

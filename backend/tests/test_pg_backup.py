@@ -401,7 +401,7 @@ def test_a_dump_records_only_the_schema_versions_it_holds(
         _as_the_release_before_phase_2(m)
         counts = pg_backup.export(src, str(dump))
     assert set(counts).isdisjoint(_V6_TABLES)
-    assert "database schema v9 is newer than this code (v5)" in \
+    assert "database schema v10 is newer than this code (v5)" in \
         capsys.readouterr().out
     text = gzip.open(dump, "rt", encoding="utf-8").read()
     assert "CREATE TABLE IF NOT EXISTS spend" not in text
@@ -414,7 +414,7 @@ def test_a_dump_records_only_the_schema_versions_it_holds(
     dst = pg.Database(dst_url, max_size=2)
     try:
         assert dst.schema_version() == 5
-        assert dst.apply_schema() == [6, 7, 8, 9]
+        assert dst.apply_schema() == [6, 7, 8, 9, 10]
         st = pg.PgJobStore(dst)
         st.record_spend({"stage": "analyze", "owner_id": "user_1",
                          "usd_providers": 0.5})

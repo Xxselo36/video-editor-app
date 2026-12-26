@@ -187,7 +187,8 @@ def new_words(raw: list[dict], offset: float, start: float, end: float,
         except (KeyError, TypeError, ValueError):
             continue
         shifted.append({**w, "start": max(0.0, s), "end": max(0.0, e)})
-    built = edit_doc.words_from_transcript(shifted)
+    built = edit_doc.words_from_transcript(shifted,
+                                           language=doc.get("language"))
     old = doc.get("words") or []
     spans = [(float(w["start"]), float(w["end"])) for w in old if _speech(w)]
     keep = []

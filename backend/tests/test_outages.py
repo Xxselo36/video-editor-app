@@ -415,7 +415,7 @@ class Day:
 @pytest.fixture
 def world(day, monkeypatch):
     """A Day as in production: the queue, analyses and exports on Modal,
-    20 analyses at once."""
+    40 analyses at once."""
     for k, v in {"CLEO_TASK_QUEUE": "1", "CLEO_EXECUTOR_INGEST": "modal",
                  "MODAL_TOKEN_ID": "tok", "CLEO_MODAL_RENDER_FN": "render_r2",
                  **R2_ENV,
@@ -457,7 +457,7 @@ def test_twenty_minutes_away_cost_nobody_a_video(world, who, after):
         world.upload(0.0)
     world.run(6 * HOUR)
     assert world.lost() == []
-    # The outage, and what 100 videos take at 20 at once (14 min), and no
+    # The outage, and what 100 videos take at 40 at once (8 min), and no
     # long time until somebody notices that it is over.
     assert world.longest() < 45 * MIN
     assert world.sent() == {1}
@@ -476,6 +476,43 @@ def test_exports_wait_while_modal_is_away(world):
 
 
 # ── a long line ──────────────────────────────────────────────────────
+
+
+def test_forty_analyses_and_forty_exports_run_beside_each_other(world):
+    """200 videos of ten minutes and 60 exports come in the same minute."""
+    most = {"ingest": 0, "render": 0}
+    real = world.leader.dispatch_once
+
+    def dispatch() -> dict:
+        n = real()
+        for kind in most:
+            most[kind] = max(most[kind],
+                             jobs.task_store().active_count(kind))
+        return n
+    world.leader.dispatch_once = dispatch
+    for i in range(200):
+        world.upload(i * 0.3)
+    for i in range(60):
+        world.export(i)
+    world.run(3 * HOUR)
+    assert world.lost() == []
+    assert most == {"ingest": 40, "render": 40}
+    # Five rounds of under three minutes. (Before, ten.)
+    assert world.longest() < 17 * MIN
+
+
+def test_five_hundred_may_wait_behind_the_forty(client, monkeypatch, world):
+    """… and whoever comes then is told before a byte is sent."""
+    counts = [0, 500, 39]
+    monkeypatch.setattr(M._tasks(), "admission_counts",
+                        lambda owner: tuple(counts), raising=False)
+    monkeypatch.setattr(M, "_tasks", lambda ts=M._tasks(): ts)
+    body = {"filename": "a.mp4", "content_type": "video/mp4", "size": 1e6}
+    assert client.post("/uploads/presign", json=body).status_code == 200
+    counts[2] = 40
+    r = client.post("/uploads/presign", json=body)
+    assert (r.status_code, r.json()["code"]) == (503, "server_busy")
+    assert int(r.headers["retry-after"]) > 0
 
 
 @pytest.mark.parametrize("who", ["modal", "groq"])
