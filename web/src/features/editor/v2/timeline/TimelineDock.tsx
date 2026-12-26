@@ -71,7 +71,7 @@ import { flushSync } from "react-dom";
 import { useLang, useT } from "@/i18n";
 import type { MessageKey } from "@/i18n/messages/en";
 import type { PlaybackMode } from "@/features/editor/session/useEditSession";
-import { gapKind, seamIsCut, type PieceKind } from "@/features/editor/state/cuts";
+import { gapKind, ownCuts, seamIsCut, type PieceKind } from "@/features/editor/state/cuts";
 import { usePlayhead, usePlayheadEffect, type PlayheadState, type PlayheadStore } from "@/features/editor/state/playhead";
 import type { TimelineHistory } from "@/features/editor/timeline/history";
 import {
@@ -140,6 +140,10 @@ export type TimelineDockProps = {
   onScrub?: (t: number | null, opts?: { restore?: boolean }) => void;
   onSplit: () => void;
   onDelete: () => void;
+  /** A clip trimmed away to nothing is gone (as onDelete's). */
+  onRemoved?: () => void;
+  /** Phone: shown in the tool row's place while no clip is selected ("Scene deleted · Undo"). */
+  note?: React.ReactNode;
   apiRef: RefObject<DockApi | null>;
 };
 
@@ -263,7 +267,7 @@ const KIND_COLOR: Record<PieceKind, string> = {
   filler: "var(--ed-filler)",
   voice_cmd: "var(--ed-cleo)",
   bad_take: "var(--ed-cleo)",
-  user: "var(--ed-text-3)",
+  user: "var(--brand-hover)", // the mark's own colour (.seam[data-own])
 };
 export const KIND_NAME: Record<PieceKind, MessageKey> = {
   silence: "editor.cutKind.silence",
@@ -272,14 +276,6 @@ export const KIND_NAME: Record<PieceKind, MessageKey> = {
   bad_take: "editor.cutKind.bad_take",
   user: "editor.cutKind.user",
 };
-
-function Cross({ color }: { color: string }) {
-  return (
-    <svg viewBox="0 0 8 8" width="8" height="8" aria-hidden style={{ display: "block", color }}>
-      <path d="M1.5 1.5l5 5M6.5 1.5l-5 5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-    </svg>
-  );
-}
 
 /** A boundary between two clips that aren't contiguous footage: x in
  *  cut seconds, a–b the source gap, the clips either side. */
@@ -329,6 +325,8 @@ type ElCtx = {
   shift: number;
   /** Drawn width of every clip (px): how far a seam's hit area may reach into it. */
   clipPx: Map<string, number>;
+  /** The seams (`a|b`) where the user took out footage themselves. */
+  own: Set<string>;
   t: ReturnType<typeof useT>;
   dec: string;
   stable: {
@@ -403,6 +401,7 @@ function seamElement(v: SeamView, kind: PieceKind | null, x: ElCtx) {
       // key handed it to the next seam)
       key={`${v.prev}>${v.next}`}
       kind={kind}
+      own={x.own.has(`${v.a}|${v.b}`)}
       x={at}
       // the hit area reaches into a clip only as far as it leaves that
       // clip a body to tap and hold (review 6)
@@ -546,7 +545,7 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
   const [boost, setBoost] = useState<number | undefined>(undefined);
   const dragEndedAt = useRef(0);
   // ── seam popover: what was removed, and Restore (state; the view below) ──
-  const [seamOpen, setSeamOpen] = useState<{ a: number; b: number; kind: PieceKind } | null>(null);
+  const [seamOpen, setSeamOpen] = useState<{ kind: PieceKind; len: number; ranges: { start: number; end: number }[] } | null>(null);
   const seamAnchor = useRef<HTMLElement | null>(null);
   /** What had focus before a seam was pressed (focus goes back there after Restore). */
   const seamPrevFocus = useRef<HTMLElement | null>(null);
@@ -1118,7 +1117,10 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
           let added = false;
           const commit = () => {
             added = p.history.commit(next);
-            if (added && !next.some((x) => x.id === d.id)) p.setSelected(null);
+            if (added && !next.some((x) => x.id === d.id)) {
+              p.setSelected(null);
+              p.onRemoved?.();
+            }
             // taken in, in the same render: done — an undo back to the very
             // clip list the release started from must not bring it back
             setHeld((h) => (h?.segs === next ? null : h));
@@ -1370,7 +1372,13 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
       }
     }
     seamAnchor.current = el;
-    setSeamOpen({ a: v.a, b: v.b, kind: v.kind });
+    // a scene the user deleted comes back alone: the pauses around it stay cut
+    const own = ownCuts(p.cuts.pieces, v.a, v.b);
+    setSeamOpen(
+      own.length
+        ? { kind: "user", len: own.reduce((n, r) => n + r.end - r.start, 0), ranges: own }
+        : { kind: v.kind, len: v.b - v.a, ranges: [{ start: v.a, end: v.b }] },
+    );
   };
   /**
    * A finger's own point at its last press on the strip. A phone moves the
@@ -1660,7 +1668,8 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
       return next && selSeg ? selSeg.id : null;
     });
 
-  const btn = p.phone ? s.mb : s.gb;
+  // each tool in a box of its own: where one ends and the next begins
+  const btn = `${p.phone ? s.mb : s.gb} ${s.tool}`;
   const icon = p.phone ? 18 : 16;
   const tools = selSeg ? (
     <>
@@ -1675,18 +1684,6 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
       >
         <Scissors size={icon} strokeWidth={1.75} aria-hidden />
         <span className={s.toolLabel}>{t("editor.split")}</span>
-      </button>
-      <button
-        type="button"
-        className={btn}
-        title={t("editor.deleteTip")}
-        aria-label={t("editor.delete")}
-        onClick={p.onDelete}
-        disabled={!canDelete(p.segments, selSeg.id)}
-        data-testid="ed-delete"
-      >
-        <Trash2 size={icon} strokeWidth={1.75} aria-hidden />
-        <span className={s.toolLabel}>{t("editor.delete")}</span>
       </button>
       <button
         ref={clipBtn}
@@ -1715,6 +1712,23 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
         </Popover>
       )}
     </>
+  ) : null;
+
+  // Delete stands apart from the others, at the row's end: next to Split it
+  // was hit by mistake, again and again (owner, Dec 26)
+  const deleteTool = selSeg ? (
+      <button
+        type="button"
+        className={`${btn} ${s.toolDelete} ${p.phone ? s.ico : ""}`}
+        title={t("editor.deleteTip")}
+        aria-label={t("editor.delete")}
+        onClick={p.onDelete}
+        disabled={!canDelete(p.segments, selSeg.id)}
+        data-testid="ed-delete"
+      >
+        <Trash2 size={icon} strokeWidth={1.75} aria-hidden />
+        {!p.phone && <span>{t("editor.delete")}</span>}
+      </button>
   ) : null;
 
   // zoom slider: log scale between fit and max
@@ -1776,6 +1790,15 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
     }
     return m;
   }, [shown, pieces]);
+  const own = useMemo(() => {
+    const m = new Set<string>();
+    for (const key of restKinds.keys()) {
+      if (!restKinds.get(key)) continue;
+      const [a, b] = key.split("|").map(Number);
+      if (ownCuts(pieces, a, b).length) m.add(key);
+    }
+    return m;
+  }, [restKinds, pieces]);
   const seamKinds = useMemo(
     // a seam that jumps across a clip playing elsewhere (a reorder) is a
     // move, not a cut: drawn as one, no kind, no Restore (review 2/8)
@@ -1786,26 +1809,11 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
       }),
     [seamViews, restKinds, pieces, segs],
   );
-  const legendKinds = useMemo(() => {
-    const present = new Set<PieceKind>();
-    for (const k of seamKinds) if (k) present.add(k === "bad_take" ? "voice_cmd" : k);
-    return (["silence", "filler", "voice_cmd", "user"] as PieceKind[]).filter((k) => present.has(k));
-  }, [seamKinds]);
-  const legend = (
-    <div className={s.legend} data-testid="ed-legend">
-      {(legendKinds.length ? legendKinds : (["silence"] as PieceKind[])).map((k) => (
-        <span key={k} className={s.legendItem}>
-          <Cross color={KIND_COLOR[k]} />
-          {legendKinds.length ? t(KIND_NAME[k]) : t("editor.legend.cut")}
-        </span>
-      ))}
-    </div>
-  );
 
   // ── seam popover: what was removed, and Restore ─────────────────────
   const restoreSeam = () => {
     if (!seamOpen) return;
-    p.cuts.restore([{ start: seamOpen.a, end: seamOpen.b }]);
+    p.cuts.restore(seamOpen.ranges);
     setSeamOpen(null);
     // The restored seam is gone; never leave focus on another seam button
     // (Space would open its popover, single-key shortcuts would stop):
@@ -1948,11 +1956,12 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
       after: rippleAfter,
       shift: cullShift,
       clipPx: restPx,
+      own,
       t,
       dec: decStr,
       stable,
     }),
-    [pps, selId, trimId, film, clipH, filmLo, filmHi, cull, rippleAfter, cullShift, restPx, t, decStr, stable],
+    [pps, selId, trimId, film, clipH, filmLo, filmHi, cull, rippleAfter, cullShift, restPx, own, t, decStr, stable],
   );
   const restClipEls = useMemo(() => (rest ? rest.clips.map((c) => clipElement(c, restCtx)) : null), [rest, restCtx]);
   const restSeamEls = useMemo(
@@ -2137,11 +2146,11 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
         >
           <div className={s.seamPop}>
             <div className={s.seamPopHead}>
-              <Cross color={KIND_COLOR[seamOpen.kind]} />
+              <span className={s.kindDot} style={{ background: KIND_COLOR[seamOpen.kind] }} aria-hidden />
               <span>{t(KIND_NAME[seamOpen.kind])}</span>
             </div>
             <div className={s.seamPopText}>
-              {t("editor.seam.removed", { len: fmtSeconds(seamOpen.b - seamOpen.a, dec) })}
+              {t("editor.seam.removed", { len: fmtSeconds(seamOpen.len, dec) })}
             </div>
             <button type="button" className={s.mi} onClick={restoreSeam} data-testid="ed-seam-restore">
               <RotateCcw size={14} strokeWidth={1.75} aria-hidden />
@@ -2163,10 +2172,9 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
               phone's ten-control budget) */}
           {selSeg && (
             <>
-              <span className={s.flex1} />
               <button
                 type="button"
-                className={`${s.mb} ${s.ico}`}
+                className={`${btn} ${s.ico}`}
                 aria-label={t("app.timeline.zoomOutAria")}
                 title={t("app.timeline.zoomOutTitle")}
                 disabled={!canZoomOut}
@@ -2177,7 +2185,7 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
               </button>
               <button
                 type="button"
-                className={`${s.mb} ${s.ico}`}
+                className={`${btn} ${s.ico}`}
                 aria-label={t("app.timeline.zoomInAria")}
                 title={t("app.timeline.zoomInTitle")}
                 disabled={!zoom.canZoomIn}
@@ -2186,12 +2194,14 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
               >
                 <Plus size={18} strokeWidth={1.75} aria-hidden />
               </button>
+              <span className={s.flex1} />
+              {deleteTool}
             </>
           )}
+          {!selSeg && p.note}
         </div>
         {strip}
         <div className={s.phoneLegend}>
-          {legend}
           <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <span className={`${s.mono} ${s.cutsFrom}`}>{fmtClock(p.duration)}</span>
             <span aria-hidden style={{ color: "var(--ed-text-3)" }}>→</span>
@@ -2204,7 +2214,8 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
   return (
     <section className={s.dock} aria-label={t("editor.timeline")} data-testid="ed-timeline">
       <div className={s.dockBar}>
-        {tools ?? legend}
+        {tools}
+        {deleteTool}
         <span className={s.flex1} />
         {canZoomOut && (
           <button
@@ -2246,6 +2257,7 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
 /** A cut seam's button (memo: a trim re-draws only the seams that move, drag-12). */
 const SeamButton = memo(function SeamButton({
   kind,
+  own,
   x,
   extL,
   extR,
@@ -2259,6 +2271,8 @@ const SeamButton = memo(function SeamButton({
   onOpen,
 }: {
   kind: PieceKind;
+  /** The user deleted a scene here: the one join that is marked. */
+  own: boolean;
   /** The boundary, px in the strip. */
   x: number;
   extL: number;
@@ -2287,6 +2301,7 @@ const SeamButton = memo(function SeamButton({
       type="button"
       className={s.seam}
       data-seam={kind}
+      data-own={own || undefined}
       data-seam-key={`${prev}>${next}`}
       data-prev={prev}
       data-testid="ed-seam"
@@ -2312,9 +2327,6 @@ const SeamButton = memo(function SeamButton({
       }}
     >
       <span className={s.seamLine} />
-      <span className={s.seamGlyph}>
-        <Cross color={KIND_COLOR[kind]} />
-      </span>
     </button>
   );
 });

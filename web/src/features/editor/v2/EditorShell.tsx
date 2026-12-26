@@ -152,7 +152,14 @@ function initialTitle(jobId: string, filename: string | null | undefined): strin
   return base || "Video";
 }
 
-type ToastState = { msg: string; action?: { label: string; run: () => void }; key: number; ms?: number } | null;
+type ToastState = {
+  msg: string;
+  action?: { label: string; run: () => void };
+  key: number;
+  ms?: number;
+  /** "Scene deleted": its Undo is the next undo step, so any other edit takes it off. */
+  deleted?: boolean;
+} | null;
 
 export function EditorShell(props: EditorShellProps & { phone: boolean; onSheetChange: (open: boolean) => void }) {
   const t = useT();
@@ -220,6 +227,9 @@ export function EditorShell(props: EditorShellProps & { phone: boolean; onSheetC
     },
     [putToast],
   );
+  const dropDeleted = () => {
+    if (toastNow.current?.deleted) putToast(null);
+  };
   const tlHistory = useTimelineHistory(editSegs, session.commitEditSegs);
   // UX10: what the clips leave out — struck in the text, not exported.
   const removed = useMemo(() => removedOf(editSegs, props.duration), [editSegs, props.duration]);
@@ -274,6 +284,7 @@ export function EditorShell(props: EditorShellProps & { phone: boolean; onSheetC
     ...tlHistory,
     commit: (next, coalesce) => {
       // a coalesced slider drag is one step: recorded once
+      dropDeleted();
       const added = tlHistory.commit(next, coalesce);
       if (added) order.record("tl");
       return added;
@@ -298,12 +309,14 @@ export function EditorShell(props: EditorShellProps & { phone: boolean; onSheetC
         return n === d ? d : followCaptionKeys(d, n);
       };
       if (!docStore?.apply(withKeys)) return false;
+      if (toastNow.current?.deleted) putToast(null);
       order.record("doc");
       return true;
     },
-    [docStore, order],
+    [docStore, order, putToast],
   );
   function stepHistory(kind: "undo" | "redo") {
+    dropDeleted();
     const can = (a: Area) =>
       a === "doc"
         ? !!docStore && (kind === "undo" ? docStore.getState().past.length : docStore.getState().future.length) > 0
@@ -560,7 +573,17 @@ export function EditorShell(props: EditorShellProps & { phone: boolean; onSheetC
     if (!canDelete(editSegs, selectedLive)) return true;
     history.commit(editSegs.filter((x) => x.id !== selectedLive));
     setSelected(null);
+    noteDeleted();
   };
+  /** A scene is gone: say so, with the way back beside it. */
+  const noteDeleted = () =>
+    putToast({
+      msg: t("editor.deleted"),
+      action: { label: t("editor.undo"), run: () => historyRef.current.undo() },
+      key: ++toastSeq.current,
+      ms: 8000,
+      deleted: true,
+    });
   const stepBy = (d: number) => {
     const segId = session.mode === "proxy" ? session.playingSeg() : null;
     const cut = playheadCutOf(editSegs, toSource(store.getState().mediaTime), segId) ?? 0;
@@ -701,6 +724,34 @@ export function EditorShell(props: EditorShellProps & { phone: boolean; onSheetC
         </button>
       </div>
     ) : null;
+
+  // The phone's "Scene deleted" takes the place of the tools it came from;
+  // with the next scene selected (its tools are back) it goes below.
+  const toastInDock = phone && !!toast?.deleted && !selectedLive;
+  const toastEl = toast && (
+    <div
+      key={toast.key}
+      className={`${s.toast} ${toastInDock ? s.toastDock : ""}`}
+      role="status"
+      data-testid="ed-toast"
+      style={toastInDock ? undefined : { bottom: phone ? 72 : 156 }}
+    >
+      <span>{toast.msg}</span>
+      {toast.action && (
+        <button
+          type="button"
+          data-testid="ed-toast-action"
+          className={`${s.gb} ${s.toastAction}`}
+          onClick={() => {
+            toast.action!.run();
+            putToast(null);
+          }}
+        >
+          {toast.action.label}
+        </button>
+      )}
+    </div>
+  );
 
   const chooseStyle = () => {
     if (phone) setSheet("style");
@@ -911,6 +962,8 @@ export function EditorShell(props: EditorShellProps & { phone: boolean; onSheetC
         onScrub={session.scrubTo}
         onSplit={split}
         onDelete={() => void del()}
+        onRemoved={noteDeleted}
+        note={toastInDock ? toastEl : null}
         onTrimmed={noteReveal}
         apiRef={dockApi}
       />
@@ -979,24 +1032,7 @@ export function EditorShell(props: EditorShellProps & { phone: boolean; onSheetC
           <span>{session.applyError}</span>
         </div>
       )}
-      {toast && (
-        <div key={toast.key} className={s.toast} role="status" data-testid="ed-toast" style={phone ? { bottom: 72 } : { bottom: 156 }}>
-          <span>{toast.msg}</span>
-          {toast.action && (
-            <button
-              type="button"
-              data-testid="ed-toast-action"
-              className={`${s.gb} ${s.toastAction}`}
-              onClick={() => {
-                toast.action!.run();
-                putToast(null);
-              }}
-            >
-              {toast.action.label}
-            </button>
-          )}
-        </div>
-      )}
+      {!toastInDock && toastEl}
       {first.tourStep !== null && (
         <Tour root={root} phone={phone} step={first.tourStep} onStep={first.setTourStep} onDone={first.finishTour} />
       )}
