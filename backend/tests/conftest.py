@@ -949,14 +949,15 @@ def spent():
     """spent(owner, usd, ago=0, stage="analyze", test=False, *,
     railway=0.0, job_id=None): book `usd` of provider spend for account
     `owner` (None: anonymous) `ago` seconds ago in the spend ledger, as a
-    stage would (costs.tracking). Returns the row."""
+    stage would (costs.tracking); nothing of it Modal's, whose month has
+    warnings of its own (test_modal_month.py). Returns the row."""
     def _spent(owner: str | None, usd: float, ago: float = 0.0,
                stage: str = "analyze", test: bool = False, *,
                railway: float = 0.0, job_id: str | None = None) -> dict:
         row_id = store.record_spend({
             "at": time.time() - ago, "owner_id": owner, "job_id": job_id,
             "stage": stage, "usd_providers": usd, "usd_railway": railway,
-            "test": test})
+            "usd_modal": 0.0, "test": test})
         return next(r for r in store.spend_rows(0, include_tests=True)
                     if r["id"] == row_id)
     return _spent
