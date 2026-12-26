@@ -240,6 +240,30 @@ test.describe("what stands there", () => {
     expect(await horizontalOverflow(page)).toBe(0);
   });
 
+  test("how near Modal's monthly limit is, and how to raise it", PHONE, async ({ page, stub }) => {
+    await openAdmin(page);
+    const month = page.getByTestId("admin-modal-month");
+    await expect(month).toContainText("Dieser Monat bei Modal");
+    await expect(month).toContainText("etwa 0,00 $ von 42,50 $");
+    await expect(month).toContainText("Unsere eigene Schätzung");
+    const warning = (code: string) => page.locator(`[data-testid="admin-warning"][data-code="${code}"]`);
+    await expect(warning("modal_half")).toHaveCount(0);
+
+    await stub.config({ spend: [{ owner: null, usd: 40, modal: 35.5, test: true }] });
+    await page.reload();
+    await expect(month).toContainText("etwa 35,50 $ von 42,50 $", { timeout: 30_000 });
+    // The checks of GET /status hold for a minute: the server's answer for it.
+    await changed(page, (url) => isOverview(url), (body) => {
+      body.warnings = [{ code: "modal_high", level: "danger" }];
+    });
+    await page.reload();
+    await expect(warning("modal_high")).toContainText("Das Monatslimit bei Modal ist fast verbraucht", { timeout: 30_000 });
+    await expect(warning("modal_high")).toContainText("Seit dem 1. etwa 35,50 $ von 42,50 $, von uns geschätzt.");
+    await expect(warning("modal_high")).toContainText("modal.com/settings/usage");
+    await expect(warning("modal_high")).toContainText("CLEO_MODAL_LIMIT_USD");
+    expect(await horizontalOverflow(page)).toBe(0);
+  });
+
   test("in English for an app in another language than German", TAG, async ({ page }) => {
     await openAdmin(page, "fr");
     await expect(page.getByTestId("admin")).toHaveAttribute("lang", "en");

@@ -2067,8 +2067,8 @@ def test_switch_unset_is_today(monkeypatch):
 def test_modal_limits_have_their_own_defaults(monkeypatch, r2):
     monkeypatch.setenv("CLEO_EXECUTOR_INGEST", "modal")
     monkeypatch.setenv("CLEO_MAX_ANALYZE", "3")       # the local slots
-    assert taskq.running_limit("ingest") == 20
-    assert taskq.max_queue() == 200
+    assert taskq.running_limit("ingest") == 40
+    assert taskq.max_queue() == 500
     monkeypatch.setenv("CLEO_MAX_RUNNING_INGEST", "35")
     assert taskq.running_limit("ingest") == 35
 
@@ -2106,7 +2106,7 @@ def test_admin_queue_reports_the_executor(client, modal_on, monkeypatch):
     monkeypatch.setenv("CLEO_ADMIN_TOKEN", "adm")
     q = client.get("/admin/queue", headers={"X-Admin-Token": "adm"}).json()
     assert q["kinds"]["ingest"]["executor"] == "modal"
-    assert q["kinds"]["ingest"]["limit"] == 20 and q["max_queue"] == 200
+    assert q["kinds"]["ingest"]["limit"] == 40 and q["max_queue"] == 500
 
 
 # ── the Modal function and its deploy ────────────────────────────────

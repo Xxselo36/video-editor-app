@@ -280,6 +280,8 @@ export type StubConfig = {
     stage?: "analyze" | "render" | "span" | "spec_render";
     test?: boolean;
     railway?: number;
+    /** What of `usd` is Modal's (none: nothing). */
+    modal?: number;
   }[];
   /** Videos that failed and are deleted since: the event each one leaves
    *  (`ours`: the worker says it was us; `refused`: before the analysis). */

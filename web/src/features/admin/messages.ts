@@ -356,6 +356,11 @@ export const en = {
   "w.ears_failed": "Our own speech recognition is failing",
   "w.ears_failed.body":
     "Within the last 6 hours it didn't answer at Modal, and Groq did the work. Nobody noticed, but Groq allows only a few requests a day. If this stays, look at the app cleocuts-ears at Modal. Until it runs again you can set CLEO_EARS to groq on Railway.",
+  "w.modal_half": "Half of the monthly limit at Modal is used up",
+  "w.modal_high": "The monthly limit at Modal is almost used up",
+  "w.modal.sum": "About {amount} of {level} since the 1st, by our own estimate.",
+  "w.modal.body":
+    "{first} Once it is reached, Modal stops all work: nobody gets an analysis or an export until you raise it or the next month begins. How to raise it: open modal.com/settings/usage and set “Workspace budget” and “Spend limit” higher. Then enter the new number on Railway as CLEO_MODAL_LIMIT_USD. If Modal offers no higher number, write to its support.",
   "w.backup_stale": "No new backup of the database",
   "w.backup_stale.body":
     "The last one is more than 36 hours old, or there is none yet. Railway names the reason under “Logs”: search for “backup” there.",
@@ -472,6 +477,10 @@ export const en = {
   "stage.spec_render": "Exports prepared ahead",
   "stage.other": "Other",
   "costs.server": "Not in the totals, estimated: server (Railway) {amount}",
+  "modal.title": "This month at Modal",
+  "modal.of": "about {amount} of {level}",
+  "modal.text":
+    "Our own estimate since the 1st (UTC), you and the cost tests included. The exact number is at modal.com/settings/usage. Once the limit there is reached, analyses and exports stop for everybody.",
   "brake.title": "Emergency brake for everyone",
   "brake.of": "{amount} of {level}",
   "brake.open":
@@ -985,6 +994,11 @@ export const de: AdminMessages = {
   "w.ears_failed": "Unsere eigene Spracherkennung ist ausgefallen",
   "w.ears_failed.body":
     "In den letzten 6 Stunden hat sie bei Modal nicht geantwortet, und Groq ist eingesprungen. Niemand hat etwas gemerkt, aber Groq erlaubt nur wenige Anfragen am Tag. Bleibt das so: Sieh bei Modal nach der App cleocuts-ears. Bis sie wieder läuft, kannst du auf Railway CLEO_EARS auf groq stellen.",
+  "w.modal_half": "Die Hälfte vom Monatslimit bei Modal ist verbraucht",
+  "w.modal_high": "Das Monatslimit bei Modal ist fast verbraucht",
+  "w.modal.sum": "Seit dem 1. etwa {amount} von {level}, von uns geschätzt.",
+  "w.modal.body":
+    "{first} Ist es erreicht, stoppt Modal alles: Dann bekommt niemand mehr eine Analyse oder einen Export, bis du es erhöhst oder der nächste Monat beginnt. So erhöhst du es: Öffne modal.com/settings/usage und setz dort „Workspace budget“ und „Spend limit“ höher. Trag die neue Zahl danach bei Railway als CLEO_MODAL_LIMIT_USD ein. Bietet Modal keine höhere an, schreib dem Support dort.",
   "w.backup_stale": "Keine neue Sicherung der Datenbank",
   "w.backup_stale.body":
     "Die letzte ist älter als 36 Stunden, oder es gibt noch keine. Den Grund nennt Railway unter „Logs“: Such dort nach „backup“.",
@@ -1101,6 +1115,10 @@ export const de: AdminMessages = {
   "stage.spec_render": "Export schon vorbereitet",
   "stage.other": "Sonstiges",
   "costs.server": "Nicht in den Summen, geschätzt: Server (Railway) {amount}",
+  "modal.title": "Dieser Monat bei Modal",
+  "modal.of": "etwa {amount} von {level}",
+  "modal.text":
+    "Unsere eigene Schätzung seit dem 1. (UTC), mit dir und den Kosten-Tests. Die genaue Zahl steht auf modal.com/settings/usage. Ist das Limit dort erreicht, stehen Analysen und Exporte für alle still.",
   "brake.title": "Notbremse für alle",
   "brake.of": "{amount} von {level}",
   "brake.open":

@@ -68,7 +68,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from backend import (access, accounts, auth, billing, contracts, errors,
+from backend import (access, accounts, auth, billing, contracts, costs, errors,
                      gone_accounts, guard, identity)
 from backend.auth import User
 from backend.db import ts
@@ -104,9 +104,10 @@ _WARNING_LEVELS: dict[str, str] = {
     "status_error": "danger", "spend_cap": "danger",
     "breaker_open": "danger", "analyses_failing": "danger",
     "access_config": "danger", "groq_key": "danger",
+    "modal_high": "danger",
     "backup_stale": "danger", "cleanup_failing": "danger",
-    "groq_low": "warn", "ears_failed": "warn", "spend_high": "warn",
-    "anthropic_key": "warn",
+    "groq_low": "warn", "ears_failed": "warn", "modal_half": "warn",
+    "spend_high": "warn", "anthropic_key": "warn",
     "user_at_limit": "warn", "user_near_limit": "warn",
     "identity_lookup_failing": "warn", "shadow_refusals": "warn",
     "guard_off": "warn", "contract_cases": "warn",
@@ -658,7 +659,9 @@ def costs_block(now: float, tz: tzinfo = timezone.utc) -> dict[str, Any]:
     it (an estimate of this server's share, in no total). by_stage_30d:
     the providers' 30 days per stage (analyze, render, span,
     spec_render); daily: the last 30 local days, oldest first;
-    ledger_since: the ledger's first booking (none yet: null)."""
+    ledger_since: the ledger's first booking (none yet: null);
+    modal_month: {usd, limit_usd}, our estimate of this calendar month (UTC)
+    at Modal and its limit there (costs.modal_month; null: not watched)."""
     owners = _owner_ids()
     today = datetime.fromtimestamp(now, tz).date()
     days = [today - timedelta(days=n) for n in range(29, -1, -1)]
@@ -700,6 +703,9 @@ def costs_block(now: float, tz: tzinfo = timezone.utc) -> dict[str, Any]:
     out["daily"] = [{"date": day.isoformat(), "providers": round(usd, 4)}
                     for day, usd in zip(days, daily)]
     out["ledger_since"] = _iso(oldest[0]["at"]) if oldest else None
+    modal = costs.modal_month(now)
+    out["modal_month"] = ({k: round(v, 4) for k, v in modal.items()}
+                          if modal["limit_usd"] > 0 else None)
     return out
 
 

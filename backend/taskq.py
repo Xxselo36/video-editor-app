@@ -92,11 +92,12 @@ def running_limit(kind: str) -> int:
     (CLEO_MAX_RUNNING_INGEST / _RENDER / _PREVIEW). The local executor
     defaults to what this box can do (CLEO_MAX_ANALYZE, default 2;
     CLEO_MAX_RENDER, default _default_renders). The Modal executor's
-    analyses use no disk or CPU here: 20 by default."""
+    analyses use no disk or CPU here: 40 by default (with the exports and
+    the speech recognition 90 containers of the 250 Modal allows)."""
     override = _env(f"CLEO_MAX_RUNNING_{kind.upper()}")
     local = executor(kind) == "local"
     if kind == "ingest":
-        default = _int("CLEO_MAX_ANALYZE", 2) if local else 20
+        default = _int("CLEO_MAX_ANALYZE", 2) if local else 40
     elif kind == "render":
         default = (_int("CLEO_MAX_RENDER", _default_renders())
                    if local else 20)
@@ -133,12 +134,13 @@ def local_running_limit(kind: str) -> int:
 def max_queue() -> int:
     """CLEO_MAX_QUEUE: analyses that may wait beyond the running ones
     before POST /jobs answers 503 server_busy (default 20 with the local
-    executor, 200 with Modal)."""
-    return _int("CLEO_MAX_QUEUE", 200 if executor("ingest") == "modal" else 20)
+    executor, 500 with Modal)."""
+    return _int("CLEO_MAX_QUEUE", 500 if executor("ingest") == "modal" else 20)
 
 
 def max_active_per_user() -> int:
-    """CLEO_MAX_ACTIVE_PER_USER (default 2; 0 = no limit)."""
+    """CLEO_MAX_ACTIVE_PER_USER (default 2, the number the terms name:
+    terms_text.py; 0 = no limit)."""
     return _int("CLEO_MAX_ACTIVE_PER_USER", 2)
 
 

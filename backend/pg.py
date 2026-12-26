@@ -6,7 +6,7 @@ psycopg stays out of the desktop app, the Modal image and SQLite
 deployments.
 
 Connection: psycopg_pool.ConnectionPool(min_size=1, max_size=
-CLEO_DB_POOL_MAX, default 10), prepare_threshold=None (no prepared
+CLEO_DB_POOL_MAX, default 30), prepare_threshold=None (no prepared
 statements, so a transaction pooler such as PgBouncer / Neon's pooled
 URL doesn't break the queries), 5 s connect timeout, autocommit off:
 every `with database.connection()` block is one transaction (commit on
@@ -80,12 +80,20 @@ CONNECT_TIMEOUT_S = 5
 RECONNECT_TIMEOUT_S = 20.0
 
 
+# An upload takes about 70 short transactions until it is in line. 40 that come
+# in the same second, with 40 exports and 30 people in the editor, waited
+# mostly for a connection: with 10 of them they were in line after 14 s, with
+# 30 after 8 (measured with 4 ms to Postgres and back). They open when they
+# are needed. Postgres allows 100, and during a deploy two servers run.
+POOL_MAX = 30
+
+
 def pool_max() -> int:
     try:
         return max(1, int(os.environ.get("CLEO_DB_POOL_MAX", "").strip()
-                          or 10))
+                          or POOL_MAX))
     except ValueError:
-        return 10
+        return POOL_MAX
 
 
 # ── schema ───────────────────────────────────────────────────────────
@@ -536,6 +544,13 @@ CREATE INDEX IF NOT EXISTS jobs_no_promise ON jobs (id)
     WHERE {_NO_PROMISE};
 """
 
+# What of a booking is Modal's (its monthly limit: costs.modal_month).
+# NULL on the rows from before, and on those a container from before writes
+# beside this one.
+_SCHEMA_V10 = """
+ALTER TABLE spend ADD COLUMN IF NOT EXISTS usd_modal double precision;
+"""
+
 MIGRATIONS: list[tuple[int, str]] = [
     (1, _SCHEMA_V1),
     (2, _SCHEMA_V2),
@@ -546,6 +561,7 @@ MIGRATIONS: list[tuple[int, str]] = [
     (7, _SCHEMA_V7),
     (8, _SCHEMA_V8),
     (9, _SCHEMA_V9),
+    (10, _SCHEMA_V10),
 ]
 
 _SCHEMA_MIGRATIONS_DDL = (
@@ -567,6 +583,7 @@ _REAPPLY_IF_MISSING: dict[int, tuple[str, ...]] = {
     7: ("orders", "orders_one_pending", "orders_one_booked", "orders_token",
         "contracts", "declarations", "refunds", "mails", "documents",
         "minute_credits"),
+    10: ("spend.usd_modal",),
 }
 
 
@@ -614,7 +631,7 @@ COLUMNS: dict[str, tuple[str, ...]] = {
                     "activated_at", "removed_at", "note", "added_by",
                     "user_id", "first_seen_at", "last_seen_at", "updated_at"),
     "spend": ("id", "at", "owner_id", "job_id", "stage", "usd_providers",
-              "usd_railway", "test"),
+              "usd_railway", "test", "usd_modal"),
     # backend/contracts.py COLUMNS says the same (test_schema_v7.py).
     "orders": (
         "id", "user_id", "test_mode", "kind", "state", "plan", "from_plan",
@@ -1461,16 +1478,16 @@ class PgJobStore:
     def record_spend(self, row: dict[str, Any]) -> str:
         from backend.jobs import spend_values
         (row_id, at, owner_id, job_id, stage, providers, railway,
-         test) = spend_values(row)
+         test, modal) = spend_values(row)
         with self._db.connection() as conn:
             conn.execute(
                 "INSERT INTO spend (id, at, owner_id, job_id, stage, "
-                "usd_providers, usd_railway, test) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                "usd_providers, usd_railway, test, usd_modal) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (clean_text(row_id),
                  _dt(at) or datetime.fromtimestamp(0, tz=timezone.utc),
                  _text(owner_id), _text(job_id), clean_text(stage),
-                 providers, railway, test))
+                 providers, railway, test, modal))
         return row_id
 
     def spend_rows(self, since: float, owner_id: str | None = None,
@@ -1520,6 +1537,15 @@ class PgJobStore:
             sql += " AND NOT test"
         with self._db.connection() as conn:
             row = conn.execute(sql, args).fetchone()
+        return float(row[0] or 0.0)
+
+    def modal_sum(self, since: float) -> float:
+        with self._db.connection() as conn:
+            row = conn.execute(
+                "SELECT SUM(COALESCE(usd_modal, usd_providers)) FROM spend "
+                "WHERE at >= %s",
+                (_dt(since) or datetime.fromtimestamp(0, tz=timezone.utc),)
+            ).fetchone()
         return float(row[0] or 0.0)
 
     def spend_move(self, owner_id: str, to: str | None) -> int:
