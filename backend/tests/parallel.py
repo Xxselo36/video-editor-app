@@ -1,6 +1,7 @@
 """The suite in several pytest processes beside each other:
 
-    python backend/tests/parallel.py [-n 4] [files …] [-- pytest arguments]
+    python backend/tests/parallel.py [-n 4] [--part 1/2] [files …]
+                                     [-- pytest arguments]
 
 One process takes 11 to 16 minutes for it and waits most of that time (for
 threads, child processes, ffmpeg). The files share nothing: conftest.py
@@ -12,7 +13,8 @@ once as the machine has cores.
 Prints a line per group as it ends, the whole output of one that failed,
 and at last the sums, the slowest groups and every failed test. Exits 1
 unless all of them passed; a group in which pytest finds no test counts as
-failed too. CI: .github/workflows/backend.yml.
+failed too. --part 1/2 and --part 2/2 on two machines are the whole suite.
+CI: .github/workflows/backend.yml.
 """
 from __future__ import annotations
 
@@ -52,6 +54,15 @@ def groups(paths: list[Path], limit: int = GROUP_BYTES) -> list[list[Path]]:
     return [group for _, group in sorted(out, key=lambda g: -g[0])]
 
 
+def part_of(all_groups: list[list[Path]], part: str) -> list[list[Path]]:
+    """`part` "i/n" of the groups: every n-th from the i-th on, so that each
+    part gets big ones and small ones."""
+    i, _, n = part.partition("/")
+    if not (i.isdigit() and n.isdigit() and 1 <= int(i) <= int(n)):
+        raise ValueError(f"--part {part}: 1/2 and 2/2, for example")
+    return all_groups[int(i) - 1::int(n)]
+
+
 def counts(output: str) -> collections.Counter[str]:
     """The numbers in pytest's last line ("3 failed, 120 passed in 4.05s")."""
     lines = [ln for ln in output.splitlines() if re.search(r" in \d+\.\d+s", ln)]
@@ -64,9 +75,10 @@ def main(argv: list[str]) -> int:
     own, extra = argv[:cut], argv[cut + 1:]
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("-n", type=int, default=os.cpu_count() or 2, help="processes at once (default: the cores)")
+    ap.add_argument("--part", default="1/1", help="only this part of the groups, e.g. 1/2")
     ap.add_argument("files", nargs="*", help="test files (default: all)")
     args = ap.parse_args(own)
-    todo = groups([Path(f).resolve() for f in args.files] or files())
+    todo = part_of(groups([Path(f).resolve() for f in args.files] or files()), args.part)
     print(f"{sum(map(len, todo))} files in {len(todo)} groups, {args.n} at once", flush=True)
 
     def run(group: list[Path]) -> tuple[list[Path], int, str, float]:

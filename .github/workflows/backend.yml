@@ -2,10 +2,11 @@ name: Backend
 
 # The backend test suite (backend/tests; UX1, PLAN_TECH §3) on every
 # change to the backend or the code it imports (src/ and the Premiere
-# plugin's burn), in three runs beside each other, each with as many pytest
+# plugin's burn), in three ways beside each other, each with as many pytest
 # processes as the machine has cores (backend/tests/parallel.py):
 #   SQLite         the default: SQLite job store, media on local disk
-#   Postgres       CLEO_TEST_DB=postgres: the whole suite on Postgres
+#   Postgres 1, 2  CLEO_TEST_DB=postgres: the whole suite on Postgres, half
+#                  of it on each of two machines (one took 20 minutes)
 #   R2 (moto)      CLEO_TEST_MEDIA=r2: every job's media in R2, faked by
 #                  moto in-process
 # Postgres is a service container in every run (CLEO_TEST_PG_URL;
@@ -73,12 +74,19 @@ jobs:
           - name: SQLite
             db: sqlite
             media: local
-          - name: Postgres
+            part: 1/1
+          - name: Postgres 1
             db: postgres
             media: local
+            part: 1/2
+          - name: Postgres 2
+            db: postgres
+            media: local
+            part: 2/2
           - name: R2 (moto)
             db: sqlite
             media: r2
+            part: 1/1
     services:
       postgres:
         image: postgres:17
@@ -179,4 +187,4 @@ jobs:
           for _ in $(seq 60); do docker exec "$PG" pg_isready -q -U cleo -d cleo && break; sleep 0.5; done
           docker exec "$PG" psql -U cleo -d cleo -Atc 'SHOW max_connections'
       - name: pytest
-        run: python backend/tests/parallel.py
+        run: python backend/tests/parallel.py --part ${{ matrix.part }}
