@@ -445,9 +445,11 @@ def time_edits(job_id: str, first: dict) -> list[float]:
     """Seconds until the preview shows an edit, as the editor waits for it:
     a clip in the middle goes, the first one's end moves, the clip comes
     back (then the edit is what it was, but for the end)."""
-    clips = [{"start": a, "end": b} for a, b in first.get("segments") or []]
+    clips = [{"start": p[0], "end": p[1]} if isinstance(p, list) else
+             {"start": p["start"], "end": p["end"]}
+             for p in first.get("preview_segments") or []]
     if len(clips) < 3:
-        return []
+        raise RuntimeError(f"only {len(clips)} clips to edit")
     mid = len(clips) // 2
     trimmed = [{**clips[0], "end": round((clips[0]["start"]
                                           + clips[0]["end"]) / 2, 3)}]
@@ -657,7 +659,7 @@ def main() -> int:
                     row["status"] = redact(f"analyze error: {j.get('message')}")
                 else:
                     edits = time_edits(row["job"], j)
-                    print(f"   {len(j.get('segments') or [])} clips, preview "
+                    print(f"   {len(j.get('preview_segments') or [])} clips, preview "
                           "after an edit: "
                           + ", ".join(f"{t:.1f}s" for t in edits), flush=True)
                     subs = http("GET", f"/jobs/{row['job']}/subtitles")
