@@ -2,7 +2,7 @@
 
 Builds talking-head-like test videos (synthetic German speech with
 pauses and fillers over a moving test pattern), runs each through
-upload → analyze → render exactly like the web app, and reports
+upload → analyze → three edits → render like the web app, and reports
 timings plus (with the CLEO_ADMIN_TOKEN secret) the per-job costs.
 
 Resolution, frame rate, codec, HDR and bitrate change upload size,
@@ -441,6 +441,38 @@ def parse_runs(arg: str) -> list[tuple[str, float, str]]:
     return runs
 
 
+def time_edits(job_id: str, first: dict) -> list[float]:
+    """Seconds until the preview shows an edit, as the editor waits for it:
+    a clip in the middle goes, the first one's end moves, the clip comes
+    back (then the edit is what it was, but for the end)."""
+    clips = [{"start": a, "end": b} for a, b in first.get("segments") or []]
+    if len(clips) < 3:
+        return []
+    mid = len(clips) // 2
+    trimmed = [{**clips[0], "end": round((clips[0]["start"]
+                                          + clips[0]["end"]) / 2, 3)}]
+    rev, took = float(first.get("edit_rev") or 0), []
+    for edit in (clips[:mid] + clips[mid + 1:],
+                 trimmed + clips[1:mid] + clips[mid + 1:],
+                 trimmed + clips[1:]):
+        now, t0 = float(int(time.time() * 1e6)), time.time()
+        j = http("POST", f"/jobs/{job_id}/edit-segments",
+                 json.dumps({"segments": edit, "base_rev": rev,
+                             "rev": now}).encode(),
+                 {"Content-Type": "application/json"})
+        while j.get("preview_status") == "building":
+            if time.time() - t0 > 600:
+                raise RuntimeError("the preview of an edit took over 10 min")
+            time.sleep(0.5)
+            j = http("GET", f"/jobs/{job_id}")
+        if j.get("preview_status") != "ready":
+            raise RuntimeError(f"preview after an edit: {j.get('preview_status')}"
+                               f" ({j.get('preview_error')})")
+        rev = float(j["edit_rev"])
+        took.append(time.time() - t0)
+    return took
+
+
 def report(rows: list[dict], final: bool) -> str:
     lines = ["| Profil | Vorlage | Länge | Quelle | MB | Job | Status | "
              "Upload | Analyse | Render |",
@@ -624,6 +656,10 @@ def main() -> int:
                 if j["status"] != "awaiting_review":
                     row["status"] = redact(f"analyze error: {j.get('message')}")
                 else:
+                    edits = time_edits(row["job"], j)
+                    print(f"   {len(j.get('segments') or [])} clips, preview "
+                          "after an edit: "
+                          + ", ".join(f"{t:.1f}s" for t in edits), flush=True)
                     subs = http("GET", f"/jobs/{row['job']}/subtitles")
                     body = {"subtitles": build_phrases(subs["subtitles"]),
                             "disabled_cuts": []}
