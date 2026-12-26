@@ -531,7 +531,9 @@ def collect_whisper_words(transcription: dict) -> list[dict]:
     for seg in transcription.get("segments", []):
         seg_words = []
         for w in seg.get("words") or []:
-            if _is_vocalisation(w.get("word", w.get("text", "")), language):
+            text = w.get("word", w.get("text", ""))
+            # ("ah" too, a word in some languages: only the scan skips it)
+            if _is_vocalisation(text, language) or _is_vocalisation(text, "en"):
                 continue
             # word_timestamps gives "word" or "text"; normalize key
             entry = {

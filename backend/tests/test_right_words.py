@@ -10,6 +10,7 @@ import pytest
 from backend import doc as D
 from src.audio import AudioAnalyzer
 from src.filler_detection import FillerDetector, _is_vocalisation
+from src.voice_triggers import collect_whisper_words
 
 
 def heard(text: str, lang: str | None) -> dict:
@@ -148,6 +149,13 @@ def test_an_old_document_keeps_its_hidden_sounds():
                   "hidden": True}]
         return D.migrate_cut_words(words, lang)[0][0].get("hidden", False)
     assert migrated("de") and not migrated("es")
+
+
+@pytest.mark.parametrize("lang,sound", [("de", "äh,"), ("fr", "euh,"),
+                                        ("fr", "heu,"), ("es", "ah,")])
+def test_a_sound_inside_a_command_does_not_break_it(lang, sound):
+    words = collect_whisper_words(heard(f"Cleo, {sound} cut.", lang))
+    assert [w["word"] for w in words] == ["Cleo,", "cut."]
 
 
 def test_two_capitals_are_a_name():

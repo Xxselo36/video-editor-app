@@ -28,9 +28,9 @@ _BROKEN_OFF = ("-", "–", "—", "…", "...")
 _PAUSE = (",", ";", ":", "，", "、", "،") + _SENTENCE_END + _BROKEN_OFF
 # "And": what holds "better and better and better" together.
 AND = {"en": "and", "de": "und", "es": "y", "fr": "et", "it": "e", "pt": "e",
-        "nl": "en", "pl": "i", "tr": "ve", "ru": "и", "uk": "і", "cs": "a",
-        "sv": "och", "da": "og", "no": "og", "fi": "ja", "ro": "și",
-        "hu": "és", "ca": "i", "id": "dan"}
+       "nl": "en", "pl": "i", "tr": "ve", "ru": "и", "uk": "і", "cs": "a",
+       "sv": "och", "da": "og", "no": "og", "fi": "ja", "ro": "și",
+       "hu": "és", "ca": "i", "id": "dan"}
 # Words nobody ends on: with something else said after them, the speaker
 # broke off ("ich gehe ins, ich gehe in die Schule").
 _UNFINISHED = {
