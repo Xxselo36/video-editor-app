@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import unicodedata
 
-from src.filler_detection import NO_SPACES, _is_vocalisation
+from src.filler_detection import NO_SPACES, FillerDetector
 
 _SENTENCE_END = (".", "!", "?", "。", "！", "？", "।", "؟")
 _BROKEN_OFF = ("-", "–", "—", "…", "...")
@@ -37,10 +37,25 @@ _UNFINISHED = {
     "de": frozenset("""eine einen einem einer eines im ins am ans zum zur
         beim vom mein meine meinen meinem meiner dein deine unser unsere
         unseren unserem unserer sehr""".split()),
-    "en": frozenset("""the a an my your our their very""".split()),
+    "en": frozenset("""the a an my your our their very gonna""".split()),
 }
 # (… only with a mark after them: "Leute, die in der Stadt …")
-_UNFINISHED_AT_A_MARK = {"de": frozenset("der die den dem".split())}
+_UNFINISHED_AT_A_MARK = {
+    "de": frozenset("""der die den dem dass weil ob wenn und oder aber für
+        von halt""".split()),
+    "en": frozenset("we he she they to and because if just".split()),
+    "fr": frozenset("""un une des du au aux le la les mon ma mes ton ta tes
+        son sa ses cette ces notre votre leur te me se très""".split()),
+    "es": frozenset("un una unos unas el los las al del mi tu su muy".split()),
+    "it": frozenset("un una il lo la gli al del della alla nel nella".split()),
+    "pt": frozenset("os ao aos do dos da das no na nos nas".split()),
+    "nl": frozenset("een de mijn onze".split()),
+}
+# Put in while the speaker looks for the word: "Ich war, also, ich war da".
+_ASIDE = {
+    "de": frozenset("also ja nein ne na naja sorry okay".split()),
+    "en": frozenset("well so yeah yes no sorry okay right".split()),
+}
 # "To", as in "a poco a poco", "von Zeit zu Zeit zu".
 _TO = {"de": "zu", "es": "a", "fr": "à", "it": "a", "pt": "a", "ca": "a",
        "ro": "la"}
@@ -63,27 +78,29 @@ def norm_word(text: str) -> str:
 def _collect_words(transcription: dict) -> list[dict]:
     """Flatten the {segments: [{words: [...]}]} shape into one list.
 
-    Each entry: {"word": raw, "norm": normalized, "start": s, "end": e}.
-    Pure punctuation and filler sounds are dropped: "was ich sagen, ähm,
-    was ich sagen wollte" says the same words again at once.
+    Each entry: {"word": raw, "norm": normalized, "start": s, "end": e},
+    and "hesitates" where a filler follows.
+    Pure punctuation and fillers are dropped: "was ich sagen, ähm, was ich
+    sagen wollte" and "I was, um, I was" say the same words again at once.
     """
-    language = transcription.get("language")
+    fillers = [(f.start, f.end) for f in FillerDetector(
+        transcription.get("language") or "").detect_fillers(transcription)]
     out: list[dict] = []
-    before = ""
+    k = 0
     for seg in transcription.get("segments") or []:
         for w in seg.get("words") or []:
             raw = (w.get("word", "") or "").strip()
             norm = norm_word(raw)
-            sound = _is_vocalisation(raw, language, before)
-            before = raw
-            if not norm or sound:
+            start, end = float(w.get("start") or 0), float(w.get("end") or 0)
+            while k < len(fillers) and fillers[k][1] < end:
+                k += 1
+            if k < len(fillers) and fillers[k][0] <= start:
+                if out:
+                    out[-1]["hesitates"] = True
                 continue
-            out.append({
-                "word": raw,
-                "norm": norm,
-                "start": float(w.get("start") or 0),
-                "end": float(w.get("end") or 0),
-            })
+            if not norm:
+                continue
+            out.append({"word": raw, "norm": norm, "start": start, "end": end})
     return out
 
 
@@ -131,8 +148,10 @@ def _starts_again(words: list[dict], i: int, n: int, j: int,
         # "… what a constitution is. A constitution is …": a new sentence
         return False
     if not between:
-        # "Come on, come on!"
-        return not _ends_with(words[j + n - 1], ("!", "！"))
+        # "Come on, come on!", "If you know, you know."
+        return not (_ends_with(words[j + n - 1], ("!", "！"))
+                    or i > 0 and words[i - 1]["norm"] in ("if", "wenn")
+                    and _ends_sentence(words[j + n - 1]))
     if _ends_with(last, _BROKEN_OFF):
         return True
     halt_inside = any(_ends_with(w, _PAUSE) for w in words[i:j - 1])
@@ -142,6 +161,9 @@ def _starts_again(words: list[dict], i: int, n: int, j: int,
         return False
     if (last["norm"] in _UNFINISHED.get(language, ())
             or halt and last["norm"] in _UNFINISHED_AT_A_MARK.get(language, ())):
+        return True
+    if (len(between) == 1 and halt and halt_inside
+            and last["norm"] in _ASIDE.get(language, ())):
         return True
     if (n >= 3 and len(between) <= 2 and last["norm"] != AND.get(language)
             and not halt and words[j]["start"] - last["end"] >= _HALT_S):
@@ -246,6 +268,13 @@ def find_stutter_cuts(
                 break
 
         if not matched:
+            if (i + 1 < len(words) and words[i]["norm"] == words[i + 1]["norm"]
+                    and all(w.get("hesitates") for w in words[i:i + 2])
+                    and words[i + 1]["start"] - words[i]["end"]
+                    <= 2 * max_gap_seconds):
+                # "und äh, und äh dann"
+                cuts.append((round(words[i]["start"], 3),
+                             round(words[i + 1]["start"], 3)))
             i += 1
 
     return cuts

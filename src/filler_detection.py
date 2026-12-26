@@ -36,7 +36,7 @@ _SOUND = (
 # in that language belongs here.
 _SOUNDS: dict[str, str] = {
     "de": r"ä+m*|ö+m+|a+h+",
-    "en": r"ä+m*|ö+m+|a+h+",
+    "en": r"ä+m*|ö+m+|a+h+|u+m{3,}|u{2,}m+|e+m{3,}|e+r{3,}m*",
     "es": r"e+m{2,}|e{2,}m+",
     "fr": r"h+e+u+|e+u+m+|h+u+m+",
     "it": r"e+m{2,}|e{2,}m+",
@@ -128,6 +128,7 @@ class FillerDetector:
     # eh klar"): a filler where they are set off (_is_set_off_sound).
     SET_OFF_SOUNDS: dict[str, frozenset[str]] = {
         "de": frozenset({"eh"}),
+        "en": frozenset({"umm", "emm"}),    # ("Umm" is a name, too)
         "es": frozenset({"eh", "em", "um"}),
         "fr": frozenset({"um"}),
         "it": frozenset({"eh", "em", "um"}),
@@ -242,6 +243,9 @@ class FillerDetector:
                     if any(j in consumed for j in range(i, i + n)):
                         continue
                     phrase = " ".join(cleaned[j]["text"] for j in range(i, i + n))
+                    if (i >= n and i - 1 not in consumed and phrase == " ".join(
+                            w["text"] for w in cleaned[i - n:i])):
+                        continue    # "If you know, you know."
                     if phrase in markers and (self._set_off(
                             raws, i, i + n, inside=phrase in inner)
                             or i and phrase in self.AFTER_A_SOUND

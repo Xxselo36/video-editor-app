@@ -76,6 +76,8 @@ RIGHT_WORDS = [
     ("en", "Actually, he sort of actually liked legs like these."),
     ("en", "You see, she said it literally happened."),
     ("en", "He was in the ER at the UM."),
+    ("en", "If you know, you know."),
+    ("en", "Songs by Umm Kulthum. To err is human."),
     ("en", "I bought apples and um, pears.", "I bought apples and pears."),
     ("de", "Äpfel und ähm, Birnen, ähm dann Kirschen.",
      "Äpfel und Birnen, dann Kirschen."),
@@ -90,7 +92,7 @@ def test_right_words_are_no_fillers(case):
 
 HESITATIONS = {
     "de": "Äh, ähm, öhm, ääähm, hm, ehm, mhm, uh, ah, eh,",
-    "en": "Um, uh, uhm, er, erm, hmm, mm, ah,",
+    "en": "Um, uh, uhm, er, erm, hmm, mm, ah, umm, ummm, uum, errr,",
     "es": "Eh, em, ehm, eeeh, emmm, mmm, uhm, um,",
     "fr": "Euh, heu, hum, euuuh, hmm, uh, um,",
     "it": "Ehm, eh, em, uhm, mmm, ehmm, um,",
