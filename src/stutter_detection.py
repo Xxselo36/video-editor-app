@@ -56,9 +56,12 @@ _ASIDE = {
     "de": frozenset("also ja nein ne na naja sorry okay".split()),
     "en": frozenset("well so yeah yes no sorry okay right".split()),
 }
-_SUBJECTS = {
-    "de": frozenset("ich du er sie es wir ihr das die der was wer".split()),
-    "en": frozenset("i you he she it we they this that there what".split()),
+# Words a clause begins with: they are said again and again only by mistake.
+_OPENERS = {
+    "de": frozenset("""ich du er sie es wir ihr das die der was wer dann da
+        so jetzt wenn weil ein eine in""".split()),
+    "en": frozenset("""i you he she it we they this that there what then so
+        now if because the a in""".split()),
 }
 # "To", as in "a poco a poco", "von Zeit zu Zeit zu".
 _TO = {"de": "zu", "es": "a", "fr": "à", "it": "a", "pt": "a", "ca": "a",
@@ -129,16 +132,21 @@ def _refrain(words: list[dict], i: int, language: str, before: str) -> int:
     if said < 4:
         return 0
     pair = (words[i]["norm"], words[i + 1]["norm"])
-    if _ends_with(words[i + 1], _PAUSE) or words[i + 1].get("hesitates"):
+    openers = _OPENERS.get(language, frozenset())
+    halt = _ends_with(words[i + 1], _PAUSE) or words[i + 1].get("hesitates")
+    if AND.get(language) == pair[0]:
+        # "… and more and more and more", but not "and then and then and
+        # then he left" nor "And I, and I, and I went"
+        return j if (pair[1] == before or said > 4 and not halt
+                     and i > 0 and not _ends_sentence(words[i - 1])
+                     and pair[1] not in openers) else 0
+    if halt:
         # "years and, um, years and years", "das ist, das ist das Problem"
-        return j if pair[1] == before else 0
-    if _TO.get(language) in pair:
+        return 0
+    if AND.get(language) == pair[1] or _TO.get(language) in pair:
         return j
-    if AND.get(language) in pair:
-        # ("und dann und dann und dann kam er" does start again)
-        return j if pair[1] in (AND[language], before) else 0
     # "Step by step by step", but not "das ist das ist das Problem"
-    return j if said % 2 and pair[0] not in _SUBJECTS.get(language, ()) else 0
+    return j if said % 2 and pair[0] not in openers else 0
 
 
 def _starts_again(words: list[dict], i: int, n: int, j: int,
