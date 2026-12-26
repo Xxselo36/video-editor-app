@@ -808,6 +808,8 @@ Clean up each phrase:
 - REMOVE filler vocalisations from the visible text:
     DE: äh, ähm, ähhh, öh, öhm, ehm, hm, hmm, mhm, mmh
     EN: um, uh, uhm, uhh, hmm, hm, er, mhm
+  but never a word of the spoken language (Portuguese and German "um",
+  Dutch "er" are words).
   Also collapse the resulting extra whitespace. Keep meaningful
   discourse markers ("also", "quasi", "you know") — they're only
   fillers when the speech-cut pipeline agrees.

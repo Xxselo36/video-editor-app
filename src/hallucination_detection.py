@@ -13,11 +13,7 @@ the acoustic signal. Cut them as ranges so downstream sees clean audio.
 """
 from __future__ import annotations
 
-import re
-
-
-def _norm(text: str) -> str:
-    return re.sub(r"[^\w]", "", (text or "").lower())
+from src.stutter_detection import AND, norm_word as _norm
 
 
 def find_hallucination_cuts(
@@ -84,6 +80,7 @@ def find_hallucination_cuts(
     # Threshold looser here: 3+ repeats of a 2-3 word phrase within
     # max_span_seconds is a clear loop.
     PHRASE_LEN_RANGE = (2, 3)
+    joint = AND.get(transcription.get("language") or "")
     PHRASE_MIN_REPEATS = 3
     for phrase_len in PHRASE_LEN_RANGE:
         i = 0
@@ -93,7 +90,8 @@ def find_hallucination_cuts(
                 continue
             # Try to grow a run of identical phrase_len-word phrases
             phrase = tuple(words[i + k]["norm"] for k in range(phrase_len))
-            if not all(phrase):
+            if not all(phrase) or joint in phrase:
+                # ("more and more and more and more" is said)
                 i += 1
                 continue
             reps = 1

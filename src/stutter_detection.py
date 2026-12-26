@@ -1,47 +1,168 @@
-"""Stutter detection — repeated N-gram sequences in Whisper words.
+"""Stutter detection — where a speaker breaks off and starts again.
 
-A stutter is when the speaker restarts a sentence beginning with the
-same 2-4 words in quick succession:
+A restart says the same 2-4 words again in quick succession:
 
     "Es ist ein, es ist ein sehr schönes Thema"
-     ^^^^^^^^^^^  ^^^^^^^^^^^ ← same 3 words, <1s apart → cut first
+     ^^^^^^^^^^  ← said again at once → the first one is cut
 
-    "Ich weiß, ich weiß, was du meinst"
-     ^^^^^^^^^  ^^^^^^^^^ ← same 2 words → cut first
+    "Das ist ein guter, das ist ein sehr guter Punkt"
+     ^^^^^^^^^^^^^^^^^  ← said again up to where it broke off → cut
 
 Deterministic. No LLM judgment. Runs on Whisper's word timestamps and
-returns audio (start, end) ranges to cut. Single-word repetitions like
-"ja ja" are intentionally NOT cut (usually emphasis, not stutter).
+returns audio (start, end) ranges to cut.
+
+Every language also says the same words twice where nothing went wrong:
+"in the north and in the south", "der Stadt, in der ich lebe", "de los
+países víctimas de los efectos", "on and on and on". So words between
+the two count as a restart only with a sign of one (_starts_again), and
+single words said twice ("ja ja", "sehr, sehr gut") are never cut.
 """
 from __future__ import annotations
 
-import re
+import unicodedata
+
+from src.filler_detection import NO_SPACES, _is_vocalisation
+
+_SENTENCE_END = (".", "!", "?", "。", "！", "？", "।", "؟")
+_BROKEN_OFF = ("-", "–", "—", "…", "...")
+_PAUSE = (",", ";", ":", "，", "、", "،") + _SENTENCE_END + _BROKEN_OFF
+# "And": what holds "better and better and better" together.
+AND = {"en": "and", "de": "und", "es": "y", "fr": "et", "it": "e", "pt": "e",
+       "nl": "en", "pl": "i", "tr": "ve", "ru": "и", "uk": "і", "cs": "a",
+       "sv": "och", "da": "og", "no": "og", "fi": "ja", "ro": "și",
+       "hu": "és", "ca": "i", "id": "dan"}
+# Words nobody ends on: with something else said after them, the speaker
+# broke off ("ich gehe ins, ich gehe in die Schule").
+_UNFINISHED = {
+    "de": frozenset("""eine einen einem einer eines im ins am ans zum zur
+        beim vom mein meine meinen meinem meiner dein deine unser unsere
+        unseren unserem unserer sehr""".split()),
+    "en": frozenset("""the a an my your our their very""".split()),
+}
+# (… only with a mark after them: "Leute, die in der Stadt …")
+_UNFINISHED_AT_A_MARK = {"de": frozenset("der die den dem".split())}
+# "To", as in "a poco a poco", "von Zeit zu Zeit zu".
+_TO = {"de": "zu", "es": "a", "fr": "à", "it": "a", "pt": "a", "ca": "a",
+       "ro": "la"}
+_HALT_S = 0.2
+_QUOTES = "\"'“”„«»‘’)]」』"
+# In languages written without spaces a "word" is a character or two, and
+# many a word is two of them said twice (いろいろ, 考虑考虑): there a
+# restart is a longer run of characters, said again at once.
+_CHARS = (5, 12)
 
 
-def _norm_word(text: str) -> str:
-    """Lowercase + strip punctuation for word equality comparison."""
-    return re.sub(r"[^\w]", "", (text or "").lower())
+def norm_word(text: str) -> str:
+    """Lowercase, letters and digits only, for word equality comparison.
+    (With the marks that carry a vowel: without them Hindi "के" and "की"
+    would be the same word.)"""
+    return "".join(ch for ch in (text or "").lower()
+                   if unicodedata.category(ch)[0] in "LMN")
 
 
 def _collect_words(transcription: dict) -> list[dict]:
     """Flatten the {segments: [{words: [...]}]} shape into one list.
 
     Each entry: {"word": raw, "norm": normalized, "start": s, "end": e}.
-    Words that normalize to empty (pure punctuation) are dropped.
+    Pure punctuation and filler sounds are dropped: "was ich sagen, ähm,
+    was ich sagen wollte" says the same words again at once.
     """
+    language = transcription.get("language")
     out: list[dict] = []
+    before = ""
     for seg in transcription.get("segments") or []:
         for w in seg.get("words") or []:
-            norm = _norm_word(w.get("word", "") or "")
-            if not norm:
+            raw = (w.get("word", "") or "").strip()
+            norm = norm_word(raw)
+            sound = _is_vocalisation(raw, language, before)
+            before = raw
+            if not norm or sound:
                 continue
             out.append({
-                "word": (w.get("word", "") or "").strip(),
+                "word": raw,
                 "norm": norm,
                 "start": float(w.get("start") or 0),
                 "end": float(w.get("end") or 0),
             })
     return out
+
+
+def _ends_with(word: dict, marks: tuple[str, ...]) -> bool:
+    return word["word"].rstrip(_QUOTES).endswith(marks)
+
+
+def _ends_sentence(word: dict) -> bool:
+    return _ends_with(word, _SENTENCE_END) and not _ends_with(word, _BROKEN_OFF)
+
+
+def _refrain(words: list[dict], i: int, language: str) -> int:
+    """Where "on and on and on" at `i` ends (the index after it), 0 when
+    there is none: one word again and again with the same one between
+    ("and" and "to" do it with two of them)."""
+    j = i + 2
+    while (j < len(words) and words[j]["norm"] == words[j - 2]["norm"]
+           and not _ends_sentence(words[j - 1])):
+        j += 1
+    said = j - i
+    if said < 4:
+        return 0
+    pair = (words[i]["norm"], words[i + 1]["norm"])
+    if _TO.get(language) in pair and not _ends_with(words[i + 1], _PAUSE):
+        return j
+    if AND.get(language) in pair:
+        # ("und ich, und ich habe" does start again)
+        return j if said > 4 or pair[1] == AND[language] else 0
+    return j if said % 2 else 0
+
+
+def _starts_again(words: list[dict], i: int, n: int, j: int,
+                  language: str) -> bool:
+    """Does the speaker start again at `j` with the `n` words said at `i`
+    (words[i:i + n] == words[j:j + n])?"""
+    said = words[i:i + n]
+    norms = [w["norm"] for w in said]
+    if len(set(norms)) == 1 or all(t.isdigit() for t in norms):
+        return False        # "no, no, no, no", "0 30 0 30"
+    last = words[j - 1]
+    between = words[i + n:j]
+    if any(_ends_sentence(w) for w in words[i:j - 1] + words[j:j + n - 1]):
+        return False
+    if (_ends_sentence(last) and i > 0 and not _ends_sentence(words[i - 1])):
+        # "… what a constitution is. A constitution is …": a new sentence
+        return False
+    if not between:
+        # "Come on, come on!"
+        return not _ends_with(words[j + n - 1], ("!", "！"))
+    if _ends_with(last, _BROKEN_OFF):
+        return True
+    halt_inside = any(_ends_with(w, _PAUSE) for w in words[i:j - 1])
+    halt = _ends_with(last, _PAUSE)
+    if halt_inside and not halt:
+        # "… of the plane, the speed of the plane": it breaks elsewhere
+        return False
+    if (last["norm"] in _UNFINISHED.get(language, ())
+            or halt and last["norm"] in _UNFINISHED_AT_A_MARK.get(language, ())):
+        return True
+    if (n >= 3 and len(between) <= 2 and last["norm"] != AND.get(language)
+            and not halt and words[j]["start"] - last["end"] >= _HALT_S):
+        # a halt where no mark belongs
+        return True
+    after: list[str] = []
+    for w in words[j + n:j + n + len(between) + 2]:
+        after.append(w["norm"])
+        if _ends_sentence(w):
+            break
+    rest = [w["norm"] for w in between]
+    # said again up to where it broke off …
+    if after[:len(rest)] == rest:
+        return True
+    # … with a word or two put in (of a phrase: "in the cortex, in the
+    # motor cortex" only says it better) …
+    if n >= 3 and any(after[k:k + len(rest)] == rest for k in (1, 2)):
+        return True
+    # … or with the word it broke off in whole
+    return (len(after) >= len(rest) and after[:len(rest) - 1] == rest[:-1]
+            and len(rest[-1]) >= 2 and after[len(rest) - 1].startswith(rest[-1]))
 
 
 def find_stutter_cuts(
@@ -52,10 +173,10 @@ def find_stutter_cuts(
 ) -> list[tuple[float, float]]:
     """Find stutter repetitions in a Whisper transcription.
 
-    For each position i, checks whether words[i:i+n] repeats immediately
-    after itself (with an optional short pause / interjection). Greedy
-    on N: tries longest ngrams first so "es ist ein, es ist ein" fires
-    as a 3-word match rather than a 2-word one.
+    For each position i, checks whether words[i:i+n] is said again right
+    after itself, or a few words later (_starts_again). Greedy on N:
+    tries longest ngrams first so "es ist ein, es ist ein" fires as a
+    3-word match rather than a 2-word one.
 
     The cut range spans from A's start to B's start — that swallows
     any pause between A and B so the video doesn't hang on dead air.
@@ -74,6 +195,10 @@ def find_stutter_cuts(
     matches — the caller's segment-cutter handles overlaps).
     """
     words = _collect_words(transcription)
+    language = transcription.get("language") or ""
+    chars = language in NO_SPACES
+    if chars:
+        min_ngram_size, max_ngram_size = _CHARS
     if len(words) < 2 * min_ngram_size:
         return []
 
@@ -86,21 +211,27 @@ def find_stutter_cuts(
             i += 1
             continue
 
+        refrain = _refrain(words, i, language)
+        if refrain:
+            i = refrain
+            continue
+
         matched = False
         for n in range(max_ngram_size, min_ngram_size - 1, -1):
             if i + 2 * n > len(words):
                 continue
 
             a = words[i:i + n]
-            # A short lookahead window for B — allow up to N-1 filler
-            # words between A and B (e.g. "was ich sagen ähm was ich
-            # sagen wollte"). max_gap_seconds enforces time separation.
-            max_j = min(i + n + max(n, 3), len(words) - n + 1)
+            # A short lookahead window for B — allow a few words between
+            # A and B. max_gap_seconds enforces time separation.
+            max_j = min(i + n + (1 if chars else max(n, 3)),
+                        len(words) - n + 1)
             for j in range(i + n, max_j):
                 b = words[j:j + n]
                 if b[0]["start"] - a[-1]["end"] > max_gap_seconds:
                     break
-                if all(a[k]["norm"] == b[k]["norm"] for k in range(n)):
+                if (all(a[k]["norm"] == b[k]["norm"] for k in range(n))
+                        and _starts_again(words, i, n, j, language)):
                     cut_start = a[0]["start"]
                     cut_end = b[0]["start"]
                     if cut_end > cut_start:

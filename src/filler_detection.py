@@ -16,18 +16,41 @@ from dataclasses import dataclass
 from typing import Optional
 
 
-# Pure vocalisations in any spelling Whisper produces — äh, äääh, ähmm,
-# äm, ä, öhm, öhh, ehm, ah, uh, uhm, hm, hmmm, mhm, mm, mmm. Treated as
-# fillers in every language (German speakers say 'uh' too, and Whisper's
-# English pass writes German 'äh' as 'uh'). Deliberately does NOT match
-# real words: um, er, am, eh, oh, ohm, an, mehr.
-_VOCAL_RE = re.compile(
-    r"^(?:ä+h*m*|ö+h+m*|ö+m+|e+h+m+|e{2,}h+|e+h{2,}|a+h+m*|u+h+m*|h+m+|m+h+m*|m{2,}h*"
-    # French 'euh'/'heu', Polish/Czech 'yyy'/'eee'
-    r"|e+u+h+|h+e+u+|y{3,}|e{3,})$"
+# Languages Whisper writes without spaces between the words.
+NO_SPACES = frozenset({"zh", "ja", "th", "lo", "my", "yue"})
+
+# Filler sounds that are a word in no language, in any spelling Whisper
+# produces — äh, äääh, ähmm, öhm, øh, ehm, uh, uhm, hm, hmmm, mhm, mmm,
+# French "euh", Polish and Czech "yyy", "eee", Russian "эээ", "хм",
+# Turkish "ııı", Romanian "ăăă", Greek "χμ". Cut and never captioned in
+# every language, also one nobody listed below: German speakers say 'uh'
+# too, and Whisper's English pass writes German 'äh' as 'uh'.
+_SOUND = (
+    r"ä+h+m*|ä{3,}|ö+h+m*|ö{3,}|ø+h+m*|ø{3,}|e+h+m+|e{2,}h+|e+h{2,}|e{3,}"
+    r"|e+u+h+m*|a+h+m+|u+h+m*|h+m+|m+h+m*|m{2,}h*|y{3,}|ă{2,}|i?ı{2,}h*m*"
+    r"|э{2,}м*|э+м{2,}|х+м+|г+м+|м{2,}|χ+μ+|μ{2,}|ε{3,}|ъ{2,}"
 )
+# Sounds that are a filler in one language and a word in another: "ah" is
+# an "oh, I see" in most ("ah bon"), "em" is Portuguese for "in", "heu"
+# Catalan for "you have", "öm" Swedish for "sore". Only what is no word
+# in that language belongs here.
+_SOUNDS: dict[str, str] = {
+    "de": r"ä+m*|ö+m+|a+h+",
+    "en": r"ä+m*|ö+m+|a+h+",
+    "es": r"e+m{2,}|e{2,}m+",
+    "fr": r"h+e+u+|e+u+m+|h+u+m+",
+    "it": r"e+m{2,}|e{2,}m+",
+    "nl": r"e+u+m+",
+    "pl": r"y{2,}|y+m+|y+h+m+",
+    "pt": r"a+h+n+|ã+h*|u+h+n+|h+u+m+",
+    "tr": r"ı+h+m*|h+ı+m+",
+}
+_SOUND_RE = re.compile(f"^(?:{_SOUND})$")
+_SOUNDS_RE = {lang: re.compile(f"^(?:{_SOUND}|{more})$")
+              for lang, more in _SOUNDS.items()}
 # Reduplicated forms that mean 'no' — not fillers.
 _NEGATIONS = {"uh-uh", "mm-mm", "m-m", "hm-hm"}
+_MARKS = ".,!?;:\"'()[]…–—-¿¡«»“”„‘’।؟。，、！？「」"
 
 # Real words Whisper writes for an "ähm" / "um" (German "am", "ham";
 # English "am"), per language. They count as a filler only where the
@@ -47,38 +70,36 @@ _HESITATION_MIN_S = 0.25
 _HESITATION_MAX_PROB = 0.6
 
 
-def _is_vocalisation(text: str) -> bool:
-    """True for a pure filler sound, incl. hyphenated 'äh-äh' / 'm-hm'."""
+def _bare(raw: str) -> str:
+    """A transcript word without the marks around it."""
+    return (raw or "").strip().strip(_MARKS)
+
+
+def _is_vocalisation(raw: str, language: str | None = None,
+                     before: str = "") -> bool:
+    """True for a pure filler sound of `language` (None: of any), incl.
+    hyphenated 'äh-äh' / 'm-hm'. `before`: the transcript word before it
+    ('5 mm' are millimetres)."""
+    text = _bare(raw)
+    if _is_initials(text):
+        return False
+    text = text.lower()
     if text in _NEGATIONS:
         return False
-    parts = [p for p in text.split("-") if p]
-    if not parts:
+    if text in ("mm", "мм") and _bare(before)[-1:].isdigit():
         return False
+    parts = [p for p in text.split("-") if p]
+    sound = _SOUNDS_RE.get(language or "", _SOUND_RE)
     # A lone 'm' only counts as part of 'm-hm' style tokens.
-    return all(
-        _VOCAL_RE.match(p) or (len(parts) > 1 and re.fullmatch(r"m+", p))
+    return bool(parts) and (all(
+        sound.match(p) or (len(parts) > 1 and re.fullmatch(r"m+", p))
         for p in parts
-    )
+    ) or sound.match("".join(parts)) is not None)       # "э-э-э"
 
 
-def _drawn_out(bases: list[str], extend_char: str, max_repeat: int = 8) -> set[str]:
-    """Generate drawn-out spelling variants a word can take when
-    Whisper transcribes a long vocalisation.
-
-    E.g. _drawn_out(['äh'], 'ä') → {'äh', 'ääh', 'äääh', 'ääääh', ...}
-         _drawn_out(['äh'], 'h') → {'äh', 'ähh', 'ähhh', 'ähhhh', ...}
-
-    Used to cover 'äääh' / 'ähhh' / 'hmmmm' etc. that a strict word-
-    list otherwise misses.
-    """
-    out: set[str] = set()
-    for base in bases:
-        idx = base.find(extend_char)
-        if idx == -1:
-            continue
-        for n in range(1, max_repeat + 1):
-            out.add(base[:idx] + extend_char * n + base[idx + 1:])
-    return out
+def _is_initials(text: str) -> bool:
+    """'ER', 'UM', 'HM': two capitals are a name or a unit, no sound."""
+    return len(text) == 2 and text.isupper()
 
 
 @dataclass
@@ -97,63 +118,45 @@ class FillerDetector:
     single-word fillers ("um") and multi-word fillers ("you know").
     """
 
-    FILLER_WORDS: dict[str, set[str]] = {
-        "en": {
-            # Single-word vocalisations
-            "um", "uh", "uhm", "uhh", "hmm", "hm", "mm", "mmm", "mhm", "mhmm",
-            "ah", "oh", "er", "erm",
-            # Common English filler markers (single-word)
-            "like", "basically", "literally", "actually",
-            # Multi-word combos — almost always fillers together, low
-            # false-positive risk vs single-word "well" / "right".
-            "um yeah", "so um", "and um", "like um", "you know",
-            "i mean", "kind of", "sort of", "so yeah", "you see",
-            "well um", "um well",
-        },
-        "de": {
-            # Base spellings + all drawn-out variants (ää+h, äh+, ah+, etc.)
-            # so 'ääääh' / 'ähhhh' / 'hmmmm' get caught by the same lookup.
-            *_drawn_out(["äh"], "ä"),      # äh, ääh, äääh, ...
-            *_drawn_out(["äh"], "h"),      # äh, ähh, ähhh, ...
-            *_drawn_out(["ähm"], "ä"),     # ähm, äähm, ääähm, ...
-            *_drawn_out(["ähm"], "h"),     # ähm, ähhm, ähhhm, ...
-            *_drawn_out(["ah"], "a"),      # ah, aah, aaah, ...
-            *_drawn_out(["ahm"], "a"),     # ahm, aahm, aaahm, ...
-            *_drawn_out(["öh"], "ö"),      # öh, ööh, öööh, ...
-            *_drawn_out(["öhm"], "ö"),     # öhm, ööhm, öööhm, ...
-            *_drawn_out(["eh"], "e"),      # eh, eeh, eeeh, ...
-            *_drawn_out(["ehm"], "e"),     # ehm, eehm, eeehm, ...
-            *_drawn_out(["hm"], "h"),      # hm, hhm, hhhm, ...
-            *_drawn_out(["hm"], "m"),      # hm, hmm, hmmm, hmmmm, ...
-            *_drawn_out(["mmh"], "m"),     # mmh, mmmh, mmmmh, ...
-            "mhh", "mhm",
-            # Multi-word filler combos — almost always fillers as a
-            # unit (single-word "also/halt/quasi" are ambiguous and
-            # stay out, but combos with a real vocalisation are safe).
-            "ähm ja", "ähm also", "und ähm", "so ähm", "also ähm",
-            "ja ähm", "ähm und", "ähm dann", "ähm quasi", "ähm halt",
-        },
+    # Hesitations that read like a word (and are one elsewhere: "um" is
+    # Portuguese for "a", German for "at", "er" Dutch for "there"): a
+    # filler wherever they stand, in their own language only.
+    FILLER_WORDS: dict[str, frozenset[str]] = {
+        "en": frozenset({"um", "er", "erm"}),
     }
-
-    # Words we're SURE are fillers regardless of Whisper's probability.
-    # These are pure vocalisations that have no semantic meaning — if
-    # transcribed at all, they're almost always real fillers.
-    ALWAYS_FILLER: dict[str, set[str]] = {
-        "en": {"um", "uh", "uhm", "uhh", "hmm", "hm", "mm", "mmm",
-               "mhm", "mhmm", "er", "erm"},
-        "de": {
-            # Same programmatic expansion as FILLER_WORDS so drawn-out
-            # forms bypass the confidence threshold too.
-            *_drawn_out(["äh"], "ä"), *_drawn_out(["äh"], "h"),
-            *_drawn_out(["ähm"], "ä"), *_drawn_out(["ähm"], "h"),
-            *_drawn_out(["ah"], "a"), *_drawn_out(["ahm"], "a"),
-            *_drawn_out(["öh"], "ö"), *_drawn_out(["öhm"], "ö"),
-            *_drawn_out(["eh"], "e"), *_drawn_out(["ehm"], "e"),
-            *_drawn_out(["hm"], "h"), *_drawn_out(["hm"], "m"),
-            *_drawn_out(["mmh"], "m"),
-            "mhh", "mhm",
-        },
+    # Hesitations that are also said for something else ("¿eh?", "das ist
+    # eh klar"): a filler where they are set off (_is_set_off_sound).
+    SET_OFF_SOUNDS: dict[str, frozenset[str]] = {
+        "de": frozenset({"eh"}),
+        "es": frozenset({"eh", "em", "um"}),
+        "fr": frozenset({"um"}),
+        "it": frozenset({"eh", "em", "um"}),
+        "nl": frozenset({"eh", "um"}),
+        "pl": frozenset({"ee", "um"}),
+        "pt": frozenset({"eh"}),
+        "ru": frozenset({"э", "эм"}),
+        "tr": frozenset({"ee"}),
     }
+    # Real words said to fill: only where the sentence does without them,
+    # set off by marks on both sides ("it was, like, great"), never in "I
+    # like it", "what kind of", "do you know".
+    MARKERS: dict[str, frozenset[str]] = {
+        "en": frozenset({
+            "like", "oh", "you know", "i mean", "kind of", "sort of",
+            "so yeah", "um yeah", "so um", "like um", "well um", "um well",
+        }),
+        "de": frozenset({
+            "ähm ja", "ähm also", "so ähm", "also ähm", "ja ähm",
+            "ähm quasi", "ähm halt",
+        }),
+    }
+    # … and these only inside a sentence: they say something at its start
+    # ("Actually, it was him").
+    INNER_MARKERS: dict[str, frozenset[str]] = {
+        "en": frozenset({"basically", "literally", "actually", "you see"}),
+    }
+    # … and these need no mark after "uh": "Uh, I mean the second one".
+    AFTER_A_SOUND = frozenset({"i mean", "you know"})
 
     SENSITIVITY_THRESHOLDS: dict[str, float] = {
         "low": 0.5,
@@ -172,20 +175,11 @@ class FillerDetector:
         self.confidence_threshold = self.SENSITIVITY_THRESHOLDS[sensitivity]
 
     def _resolve_language(self, transcription_result: dict) -> str:
-        """Resolve the language to use for filler detection."""
+        """Resolve the language to use for filler detection ("": nobody
+        knows it, so only sounds that are a word in no language)."""
         if self.language != "auto":
             return self.language
-        return transcription_result.get("language", "en")
-
-    def _get_filler_set(self, language: str) -> set[str]:
-        """Get the filler word set for a language, falling back to English."""
-        return self.FILLER_WORDS.get(language, self.FILLER_WORDS.get("en", set()))
-
-    def _get_max_filler_word_count(self, filler_set: set[str]) -> int:
-        """Return the maximum number of tokens in any multi-word filler."""
-        if not filler_set:
-            return 1
-        return max(len(f.split()) for f in filler_set)
+        return transcription_result.get("language") or ""
 
     def detect_fillers(self, transcription_result: dict) -> list[FillerWord]:
         """Scan all words in all segments and return detected filler words.
@@ -205,17 +199,18 @@ class FillerDetector:
             return []
 
         language = self._resolve_language(transcription_result)
-        filler_set = self._get_filler_set(language)
-        if not filler_set:
-            return []
-
         segments = transcription_result.get("segments", [])
         if not segments:
             return []
 
-        max_filler_tokens = self._get_max_filler_word_count(filler_set)
+        none: frozenset[str] = frozenset()
+        always = self.FILLER_WORDS.get(language, none)
+        set_off_sounds = self.SET_OFF_SOUNDS.get(language, none)
+        inner = self.INNER_MARKERS.get(language, none)
+        markers = self.MARKERS.get(language, none) | inner
+        max_tokens = max((len(m.split()) for m in markers), default=0)
+        heard_as_word = _HEARD_AS_WORD.get(language, none)
         detected: list[FillerWord] = []
-        heard_as_word = _HEARD_AS_WORD.get(language, frozenset()) - filler_set
         # Groq gives no per-word probability (its words read 1.0): only
         # a transcript with real ones can tell a low-confidence word.
         has_probs = any(
@@ -227,13 +222,11 @@ class FillerDetector:
             if not words:
                 continue
 
-            # Clean words: strip whitespace and punctuation
+            raws = [(w.get("word") or "").strip() for w in words]
             cleaned = []
             for w in words:
-                text = w.get("word", "")
-                text = text.strip().lower().strip(".,!?;:\"'()[]…–—-")
                 cleaned.append({
-                    "text": text,
+                    "text": _bare(w.get("word", "")).lower(),
                     "start": w.get("start", 0.0),
                     "end": w.get("end", 0.0),
                     "probability": w.get("probability", 0.0),
@@ -243,13 +236,17 @@ class FillerDetector:
             # multi-word filler so we don't double-detect them.
             consumed: set[int] = set()
 
-            # Check multi-word fillers first (longest match wins)
-            for n in range(max_filler_tokens, 1, -1):
+            # Check markers first (longest match wins)
+            for n in range(max_tokens, 0, -1):
                 for i in range(len(cleaned) - n + 1):
                     if any(j in consumed for j in range(i, i + n)):
                         continue
                     phrase = " ".join(cleaned[j]["text"] for j in range(i, i + n))
-                    if phrase in filler_set:
+                    if phrase in markers and (self._set_off(
+                            raws, i, i + n, inside=phrase in inner)
+                            or i and phrase in self.AFTER_A_SOUND
+                            and (cleaned[i - 1]["text"] in always
+                                 or _is_vocalisation(raws[i - 1], language))):
                         # Average probability across constituent words
                         avg_prob = sum(
                             cleaned[j]["probability"] for j in range(i, i + n)
@@ -264,38 +261,27 @@ class FillerDetector:
                             for j in range(i, i + n):
                                 consumed.add(j)
 
-            # Check single-word fillers.
-            # ALWAYS_FILLER words (pure vocalisations like "äh", "um")
-            # bypass the probability threshold — if Whisper transcribed
-            # them at all, they're fillers, and the "small" model gives
-            # low confidence for these tokens which was hiding them
-            # entirely.
-            always_filler_set = self.ALWAYS_FILLER.get(language, set())
+            # Check single-word fillers: whatever Whisper's confidence —
+            # if it transcribed a filler sound at all, it's a filler, and
+            # the "small" model gives low confidence for these tokens
+            # which was hiding them entirely.
             for i, w in enumerate(cleaned):
-                if i in consumed:
+                if i in consumed or _is_initials(_bare(raws[i])):
                     continue
-                vocal = _is_vocalisation(w["text"])
-                if (w["text"] not in filler_set and not vocal
-                        and w["text"] not in heard_as_word):
-                    continue
-                if w["text"] == "eh" and not self._eh_is_hesitation(words, i):
-                    # 'das ist eh klar' — a real word unless set off by
-                    # a comma or a pause.
-                    continue
-                if (w["text"] in ("mm", "mmm") and i > 0
-                        and cleaned[i - 1]["text"].replace(",", ".").replace(".", "", 1).isdigit()):
-                    continue  # '5 mm' — millimetres
                 if w["text"] in heard_as_word:
                     # never by the word list alone: a real "am" ("um"
                     # in German) unless it can't be one
-                    if not self._am_is_filler(words, i, has_probs):
+                    if not self._am_is_filler(words, i, has_probs, language):
                         continue
                     detected.append(FillerWord(start=w["start"], end=w["end"],
                                                word=w["text"],
                                                confidence=w["probability"]))
                     continue
-                is_always_filler = vocal or w["text"] in always_filler_set
-                if is_always_filler or w["probability"] >= self.confidence_threshold:
+                if (w["text"] in always
+                        or (w["text"] in set_off_sounds
+                            and self._is_set_off_sound(words, i, language))
+                        or _is_vocalisation(raws[i], language,
+                                            raws[i - 1] if i else "")):
                     detected.append(FillerWord(
                         start=w["start"],
                         end=w["end"],
@@ -307,7 +293,37 @@ class FillerDetector:
         return detected
 
     @staticmethod
-    def _am_is_filler(words: list[dict], i: int, has_probs: bool) -> bool:
+    def _set_off(raws: list[str], i: int, j: int, inside: bool) -> bool:
+        """Do marks set raws[i:j] off from the sentence, before (its start
+        counts, except with `inside`) and after? Only marks: people pause
+        beside a word they mean, too."""
+        before = raws[i - 1].rstrip("\"'”“»)") if i else ""
+        sentence_start = not before or before[-1] in ".!?" and before[-2:] != ".."
+        if sentence_start and inside:
+            return False
+        return ((sentence_start or before[-1] in ",;:…–—-.")
+                and raws[j - 1].rstrip("\"'”“»)")[-1:] in tuple(",.;:…–—-?"))
+
+    @classmethod
+    def _is_set_off_sound(cls, words: list[dict], i: int, language: str) -> bool:
+        """Is words[i], one of SET_OFF_SOUNDS, a hesitation?"""
+        if language == "de":
+            return cls._eh_is_hesitation(words, i)
+        raw = [(w.get("word") or "").strip() for w in words]
+        if raw[i][-1:] in ("?", "!") or raw[i][:1] in ("¿", "¡"):
+            return False        # "¿eh?" asks, "¡eh!" calls
+        if raw[i][-1:] == "." and raw[i][-2:] != "..":
+            return False        # "до н. э."
+        s, e = float(words[i].get("start") or 0), float(words[i].get("end") or 0)
+        before = i == 0 or raw[i - 1][-1:] in tuple(",.!?;:…–—-") or (
+            s - float(words[i - 1].get("end") or s) >= _SET_OFF_BEFORE_S)
+        after = i + 1 == len(words) or raw[i][-1:] in tuple(",.;:…–—-") or (
+            float(words[i + 1].get("start") or e) - e >= _SET_OFF_AFTER_S)
+        return before and after
+
+    @staticmethod
+    def _am_is_filler(words: list[dict], i: int, has_probs: bool,
+                      language: str) -> bool:
         """Is words[i] — "am" / "ham" (_HEARD_AS_WORD) — an "ähm"? Only
         when nothing else fits, and conservatively:
           - set off on both sides: a break before it (the start,
@@ -345,7 +361,7 @@ class FillerDetector:
             return False
         if i > 0 and (bare(i - 1) in ("i", "i'm") or bare(i - 1).isdigit()):
             return False
-        if i + 1 < len(words) and _is_vocalisation(bare(i + 1)):
+        if i + 1 < len(words) and _is_vocalisation(raw(i + 1), language):
             return False
         if has_probs:
             p = words[i].get("probability")
@@ -478,7 +494,7 @@ class FillerDetector:
 
 def get_supported_languages() -> list[str]:
     """Return list of language codes with filler word support."""
-    return sorted(FillerDetector.FILLER_WORDS.keys())
+    return sorted({*_SOUNDS, *FillerDetector.SET_OFF_SOUNDS})
 
 
 def detect_fillers_audio(sample_rate: int, audio_data, speech_segments: list[tuple[float, float]],
