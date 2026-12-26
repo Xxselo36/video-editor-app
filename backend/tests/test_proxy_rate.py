@@ -83,7 +83,7 @@ def assert_every_nth(proxy: Path | str, mezz: Path | str, n: int) -> None:
 
 @pytest.fixture(autouse=True)
 def playback_on(monkeypatch):
-    monkeypatch.delenv("CLEO_PROXY_VIDEO", raising=False)
+    monkeypatch.setenv("CLEO_PROXY_VIDEO", "direct")
 
 
 @pytest.mark.parametrize("fps,step,made", [
@@ -201,9 +201,10 @@ def frame_times(path) -> list[float]:
 
 
 def test_with_playback_off_the_proxy_keeps_every_frame(tmp_path, monkeypatch):
-    """CLEO_PROXY_VIDEO=0: previews cut from the proxy are all anybody
-    sees, so it stays as fast as the video — and the first one is made."""
-    monkeypatch.setenv("CLEO_PROXY_VIDEO", "0")
+    """Without direct playback the previews cut from the proxy are all
+    anybody sees, so it stays as fast as the video — and the first one is
+    made."""
+    monkeypatch.delenv("CLEO_PROXY_VIDEO")
     res = _analyze(monkeypatch, clip(tmp_path / "in.mp4", "60", 125), tmp_path / "job")
     assert (res["mezz_fps"], res["proxy_fps"]) == (60.0, 60.0)
     assert_every_nth(tmp_path / "job" / "proxy.mp4", res["normalized_path"], 1)

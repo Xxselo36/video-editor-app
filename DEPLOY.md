@@ -1402,8 +1402,7 @@ Die Werte passen.
 **Kurz:** Dieser Code *kann* jedes Byte eines Jobs in R2 halten
 (Upload, Mezzanine `mezz.mp4`, Editor-Proxy, Vorschauen, Renders,
 Thumbnail) und Renders direkt aus R2 machen (`render_r2` auf Modal).
-**Von selbst ist nur eines an:** Der Editor spielt den Proxy
-(`CLEO_PROXY_VIDEO`, 10.1). Jeder andere Teil wird einzeln mit einer
+**Von selbst ist nichts davon an.** Jeder Teil wird einzeln mit einer
 Railway-Variable eingeschaltet — und genauso wieder aus. Solange keine
 dieser Variablen gesetzt ist, verhält sich die App für Nutzer wie vorher:
 Medien auf dem Railway-Volume, Render über den bisherigen Modal-Weg
@@ -1435,7 +1434,7 @@ am besten nachts.
 |---|---|---|---|
 | `CLEO_MEDIA_BACKEND` | `local`: neue Jobs auf dem Volume | `r2`: neue Jobs in R2 (ohne `R2_*` startet das Backend nicht: `[media] NOT STARTING`) | Variable löschen: neue Jobs wieder lokal, R2-Jobs bleiben in R2 |
 | `CLEO_MODAL_RENDER_FN` | `render_burn_concat` (bisheriger Weg) | `render_r2`: Jobs mit Medien in R2 rendern direkt aus R2 (lokale Jobs immer auf dem alten Weg). Fehlt `render_r2` auf Modal, wird automatisch der alte Weg genommen | Variable löschen |
-| `CLEO_PROXY_VIDEO` | **an**: Editor und Projektseite spielen den 720p-Proxy direkt, unser Server rechnet dafür nichts. Der Proxy hat höchstens 30 Bilder pro Sekunde | `0` = **aus**: beide spielen wieder die Vorschau, die unser Server nach jedem Schnitt neu rechnet; die Analyse macht die erste | Variable löschen: wieder an. Videos, die in der Zwischenzeit analysiert wurden und schneller als 30 Bilder pro Sekunde sind, behalten die Server-Vorschau |
+| `CLEO_PROXY_VIDEO` | **aus**: Editor und Projektseite spielen die fertig geschnittene Vorschau. Die Analyse macht die erste, nach einem Schnitt rechnet unser Server eine neue | `direct`: beide spielen den 720p-Proxy direkt und springen selbst über das Geschnittene; niemand rechnet eine Vorschau. **Auf dem iPhone hängt es dann an jedem Schnitt** (10.2, Schritt 6) | Variable löschen. Projekte ohne Vorschau bekommen eine, sobald jemand sie öffnet |
 | `CLEO_UPLOAD_MODE` | `single`: einfacher presigned PUT wie bisher; `init`, `parts`, `sign` antworten 409 `use_single_put`; Uploads höchstens 5 GB (ein PUT nach R2 nimmt nicht mehr als 5 GiB) | `multipart`: fortsetzbare Uploads bis `CLEO_MAX_UPLOAD_GB` | Variable löschen — auch Browser mitten in einem fortgesetzten Upload wechseln dann auf den einfachen PUT (und die 5-GB-Grenze) |
 | `CLEO_MEDIA_PRESIGN` | `day`: R2-Links gleich für den ganzen UTC-Tag (Browser-Cache) | `standard`: normale presigned URLs (falls R2/ein Gerät die tagesgenauen ablehnt) | Variable löschen |
 | `CLEO_TMP_ROOT` | `<CLEO_WORK_ROOT>/tmp`, also **auf dem Volume** (wie bisher) | z. B. `/tmp/cleo` (Container-Platte) — erst nach Prüfung, 10.6 | Variable löschen |
@@ -1669,28 +1668,22 @@ Log eines Renders: `[modal] render_r2 complete for job …`. Steht dort
 `render_r2 is not deployed … rendering on the volume path`, fehlt
 Schritt 3 — die Renders funktionieren trotzdem.
 
-**Schritt 6 — Editor spielt den Proxy:** nichts einzuschalten, das ist
-von selbst an. Steht auf Railway noch `CLEO_PROXY_VIDEO=1`: Es bedeutet
-dasselbe und kann weg.
-Editor und Projektseite spielen den Proxy (720p) und überspringen selbst,
-was geschnitten ist. Unser Server rechnet dafür keine Vorschau: nicht nach
-der Analyse, nicht nach einem Schnitt, nicht beim Öffnen. Der Proxy eines
-Videos mit mehr als 30 Bildern pro Sekunde hat nur jedes zweite Bild (bei
-120 jedes vierte): aus 50 werden 25, aus 60 werden 30. Der Export nimmt
-weiter jedes Bild.
-Die Server-Vorschau gibt es noch, wenn jemand sie braucht: für Projekte
-mit 50 oder 60 Bildern pro Sekunde, die vor dieser Änderung analysiert
-wurden, wenn der Proxy fehlt oder auf einem Gerät nicht spielt, für
-Tabs, in denen noch die alte Website offen ist, und auf der Projektseite
-am iPhone, wenn ein Clip lauter oder leiser gestellt ist (ein iPhone lässt
-eine Website die Lautstärke nicht ändern, nur stumm schalten; im Editor
-hört man die Änderung dort deshalb nicht).
-Test auf iPhone (Safari) und Android (Chrome): ein Video mit 30 und eines
-mit 60 Bildern pro Sekunde hochladen, im Editor schneiden, springen und
-abspielen, dann dasselbe auf der Projektseite. Geht es auf einem Gerät
-nicht: `CLEO_PROXY_VIDEO=0` setzen (dann spielen beide wieder die
-Vorschau vom Server) und ggf. `CLEO_MEDIA_PRESIGN=standard` probieren.
-Die Modal-Analyse bekommt den Wert mit jedem Aufruf von der API.
+**Schritt 6 — Editor spielt den Proxy: auslassen.** Ohne
+`CLEO_PROXY_VIDEO` spielen Editor und Projektseite die Vorschau: eine
+Datei, in der die Schnitte schon drin sind. Sie läuft auf jedem Gerät
+durch, Bild und Ton.
+Vom 25. bis 26. Dezember 2026 war es umgekehrt: Beide spielten den Proxy
+und sprangen selbst über das Geschnittene. Damit ist ein Schnitt im
+Editor sofort zu sehen, und niemand rechnet eine Vorschau. Auf dem iPhone
+blieb das Video aber an jedem Schnitt kurz hängen, und der Ton hatte dort
+Lücken. Eine `1`, die früher auf Railway stand, schaltet das nicht mehr
+ein; erst `CLEO_PROXY_VIDEO=direct` tut es. Der Proxy eines Videos mit
+mehr als 30 Bildern pro Sekunde hat dann nur jedes zweite Bild (bei 120
+jedes vierte). Die Modal-Analyse bekommt den Wert mit jedem Aufruf von
+der API.
+Wer es wieder versucht: auf einem echten iPhone ein Video mit vielen
+Schnitten ansehen, im Editor und auf der Projektseite. Es darf an keinem
+Schnitt stocken.
 
 **Schritt 7 — fortsetzbare Uploads:** Railway
 `CLEO_UPLOAD_MODE=multipart`. 48 h lang die `[upload] …`-Zeilen im Log
@@ -1721,9 +1714,9 @@ Weiterleitung; Download öffnet).
   Schalter "ohne Neustart".) Danach gilt für Uploads höchstens 5 GB,
   auch wenn `CLEO_MAX_UPLOAD_GB` mehr erlaubt (`GET /config` meldet
   dann 5 GB, `/uploads/presign` lehnt mehr mit 413 ab).
-- **Editor-Wiedergabe macht Ärger:** `CLEO_PROXY_VIDEO=0`; dann rechnet
-  unser Server nach jedem Schnitt eine Vorschau, zwei zugleich für alle
-  (`CLEO_REBUILD_WORKERS`). Bei
+- **Editor-Wiedergabe macht Ärger:** `CLEO_PROXY_VIDEO` löschen, falls es
+  auf `direct` steht. Nach einem Schnitt rechnet unser Server eine neue
+  Vorschau, zwei zugleich für alle (`CLEO_REBUILD_WORKERS`). Bei
   Problemen mit R2-Links allgemein zusätzlich `CLEO_MEDIA_PRESIGN=standard`.
 - **Renders aus R2 machen Ärger:** `CLEO_MODAL_RENDER_FN` löschen → alter
   Weg. Achtung: der alte Weg (`render_burn_concat`) macht nur **zwei
@@ -1959,7 +1952,7 @@ beim Hochladen der Ergebnisse, ≈ $0,03).
 uploads/{user}/{uuid32}{ext}   Browser-Upload (ohne Accounts: uploads/{uuid32}{ext})
 jobs/{id}/source{ext}          Quelle, die nicht über uploads/ kam (Legacy-Upload ≤ 100 MB, Backfill)
 jobs/{id}/mezz.mp4             Render-Quelle (normalisiert bzw. SmartCam; 1-s-GOP, +faststart)
-jobs/{id}/proxy.mp4            ≤ 720p- und ≤ 30-fps-Proxy der Mezzanine, gleiche Zeitachse (Editor, Projektseite)
+jobs/{id}/proxy.mp4            ≤ 720p-Proxy der Mezzanine, gleiche Zeitachse (aus ihm entstehen die Vorschauen)
 jobs/{id}/preview/v{n}.mp4     serverseitige Schnitt-Vorschau, Version n
 jobs/{id}/r{g}/primary.mp4     Render-Generation g = 1, 2, … (nie wiederverwendet)
 jobs/{id}/r{g}/{fmt}.mp4       weitere Formate (":"→"x", z. B. 16x9.mp4); gleiche Größe wie

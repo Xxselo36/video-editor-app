@@ -131,7 +131,7 @@ GETS = {"": (), "/doc": ("doc.words",),
 @pytest.mark.parametrize("path", GETS)
 def test_a_route_reads_only_what_it_answers_with(client, reads, monkeypatch,
                                                  path):
-    monkeypatch.setenv("CLEO_PROXY_VIDEO", "1")
+    monkeypatch.setenv("CLEO_PROXY_VIDEO", "direct")
     job_id = _in_review()
     reads.clear()
     r = client.get(f"/jobs/{job_id}{path}", follow_redirects=False)
@@ -324,7 +324,7 @@ def _made_up(rnd: random.Random) -> dict:
 
 
 def test_the_answers_are_those_of_the_whole_project(client, monkeypatch):
-    monkeypatch.setenv("CLEO_PROXY_VIDEO", "1")
+    monkeypatch.setenv("CLEO_PROXY_VIDEO", "direct")
     rnd = random.Random(20261225)
     made = [_exported(), _in_review()] + [
         analysed(files=False, **_made_up(rnd)).id for _ in range(60)]

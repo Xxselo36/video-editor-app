@@ -8287,8 +8287,9 @@ def _media(job: Job, key: str, media_type: str, not_ready: str,
 def proxy_video(job_id: str, user: User | None = Depends(media_user)):
     """The proxy: the whole normalized source at ≤ 720p and ≤ 30 fps
     (seconds = source seconds), which the editor and the project page play
-    and cut client-side. 404 proxy_not_ready without one (they then play
-    preview-video), and always while CLEO_PROXY_VIDEO=0."""
+    and cut client-side with direct playback on (media.proxy_playback).
+    404 proxy_not_ready without it, or without a proxy: they then play
+    preview-video."""
     job = get_owned_job(job_id, user, TRANSCRIPT)
     if not media.proxy_playback():
         raise HTTPException(404, "proxy_not_ready")

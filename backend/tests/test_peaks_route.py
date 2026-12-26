@@ -34,7 +34,7 @@ def _job_with_peaks(r2=None):
 
 
 def test_r2_peaks_are_the_body_not_a_redirect(client, r2, auth_on, monkeypatch):
-    monkeypatch.setenv("CLEO_PROXY_VIDEO", "1")
+    monkeypatch.setenv("CLEO_PROXY_VIDEO", "direct")
     job = _job_with_peaks(r2)
     assert job.media_store == "r2"
     token = auth.media_token("user_a")

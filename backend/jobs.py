@@ -557,7 +557,7 @@ class Job:
     def _has_proxy(self) -> bool:
         """GET /jobs/{id}/proxy-video has something to play: the proxy
         object, or (legacy jobs) proxy.mp4 next to the normalized file.
-        Never while CLEO_PROXY_VIDEO=0 switches direct playback off."""
+        Never without direct playback (media.proxy_playback)."""
         if not media.proxy_playback():
             return False
         if self.proxy_key:

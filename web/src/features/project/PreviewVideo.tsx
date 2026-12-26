@@ -5,16 +5,16 @@
  * the export's captions drawn over it by the editor's caption layer,
  * read-only: what Fertigstellen renders.
  *
- * - The proxy (GET /proxy-video: the whole video, small), played along the
- *   stored timeline by the editor's own player (lib/editPlayback): cuts,
- *   order, speed, volume, fades. Nothing is built for it, so a change made
- *   in the editor is there at once, and one stored meanwhile (another
- *   device) comes in as it plays.
- * - The way out, for a job without a proxy this player can play
- *   (proxyPlays.ts playsProxy), one that failed here, or clips with volumes
- *   an iPhone can't give them (soundsRight; `onProxyFailed`: useJobPoll
- *   then asks for it): the server's cut of the stored timeline (GET
- *   /preview-video?v=, no captions).
+ * - The server's cut of the stored timeline (GET /preview-video?v=, no
+ *   captions): one file with the cuts in it.
+ * - With direct playback switched on (proxyPlays.ts playsProxy: the server
+ *   says `has_proxy`): the proxy (GET /proxy-video: the whole video, small),
+ *   played along the stored timeline by the editor's own player (lib/
+ *   editPlayback): cuts, order, speed, volume, fades. Nothing is built for
+ *   it, so a change made in the editor is there at once, and one stored
+ *   meanwhile (another device) comes in as it plays. The server's cut still
+ *   for a proxy that failed here, or clips with volumes an iPhone can't
+ *   give them (soundsRight; `onProxyFailed`: useJobPoll then asks for it).
  * - A file that doesn't load is tried again by itself (lib/videoRetry);
  *   meanwhile the frame is busy and says so.
  * - Captions (player.ts previewCaptions): the doc as the editor shows it

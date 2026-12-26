@@ -62,7 +62,7 @@ export type SeedOptions = {
   /** Seconds every /edit-segments waits before its preview rebuild. */
   slow_rebuild?: number;
   /** false (review seeds): no first preview, as analysed with
-   *  CLEO_PROXY_VIDEO=1 — preview_version 0 until one is built. */
+   *  direct playback — preview_version 0 until one is built. */
   first_preview?: boolean;
   /** review_long: words in the doc (default 10 000). */
   words?: number;

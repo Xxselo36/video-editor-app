@@ -26,8 +26,8 @@ def job_state(monkeypatch):
     for k in ("CLEO_MAX_UPLOAD_GB", "CLEO_MAX_MINUTES", "CLEO_MAX_QUEUE",
               "CLEO_MAX_ACTIVE_PER_USER"):
         monkeypatch.delenv(k, raising=False)
-    # The editor proxy route is opt-in (CLEO_PROXY_VIDEO=1).
-    monkeypatch.setenv("CLEO_PROXY_VIDEO", "1")
+    # The editor proxy route is opt-in (CLEO_PROXY_VIDEO=direct).
+    monkeypatch.setenv("CLEO_PROXY_VIDEO", "direct")
     monkeypatch.setenv("CLEO_DISK_FACTOR", "0")
     with M._INFLIGHT._lock:
         M._INFLIGHT._entries.clear()

@@ -54,19 +54,25 @@ from typing import Any, Collection
 
 from backend import storage
 
-# The fastest proxy the editor and the project page play themselves: 24,
-# 25, 29.97 and 30 fps (the web's session/proxyPlays.ts PROXY_MAX_FPS).
-# The analysis makes the proxy of a faster video with every n-th of its
-# frames, so that it stays below (backend/pipeline.py proxy_step).
+# The fastest proxy the editor and the project page play themselves, with
+# direct playback on: 24, 25, 29.97 and 30 fps (the web's session/
+# proxyPlays.ts PROXY_MAX_FPS). The analysis then makes the proxy of a
+# faster video with every n-th of its frames, so that it stays below
+# (backend/pipeline.py proxy_step).
 PROXY_MAX_FPS = 30.03
 
 
 def proxy_playback() -> bool:
-    """The editor and the project page play the proxy and follow the edit
-    list themselves (GET /jobs/{id}/proxy-video, Job.has_proxy): nothing
-    is encoded for them. CLEO_PROXY_VIDEO=0 switches that off: they play
-    the cut preview this server makes, after every cut a new one."""
-    return os.environ.get("CLEO_PROXY_VIDEO", "").strip() != "0"
+    """Direct playback, CLEO_PROXY_VIDEO=direct: the editor and the
+    project page play the proxy and follow the edit list themselves (GET
+    /jobs/{id}/proxy-video, Job.has_proxy), and nothing is encoded for
+    them. Off without that: they play the cut preview, a file with the
+    cuts in it (the analysis makes the first, this server a new one after
+    a cut). Following the list means a jump at every cut, and an iPhone
+    halts at each, in picture and sound (it was on for everybody from Dec
+    25 to 26, 2026). "1", which switched it on for the editor before that,
+    is off too: a server may still carry it."""
+    return os.environ.get("CLEO_PROXY_VIDEO", "").strip().lower() == "direct"
 
 
 class ConfigError(RuntimeError):

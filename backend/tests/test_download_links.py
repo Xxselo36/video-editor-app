@@ -77,7 +77,7 @@ def _get(client, job_id, route="download", headers=None, **params):
 
 def test_the_download_redirect_is_never_stored(client, r2, auth_on,
                                                monkeypatch):
-    monkeypatch.setenv("CLEO_PROXY_VIDEO", "1")
+    monkeypatch.setenv("CLEO_PROXY_VIDEO", "direct")
     job, keys = _r2_job(r2)
     t = auth.media_token("user_a")
     for params in ({}, {"format": "1:1"}, {"format": "hook_1"},
@@ -256,7 +256,7 @@ FILES = ("watch", "download", "captions.srt", "captions.vtt")
 def finished(client, r2, auth_on, bearer, monkeypatch):
     """finished(owner): a project after its export, and the token the web app
     puts into the addresses of its files (lib/api fileUrl)."""
-    monkeypatch.setenv("CLEO_PROXY_VIDEO", "1")
+    monkeypatch.setenv("CLEO_PROXY_VIDEO", "direct")
 
     def _make(owner="user_a"):
         job, _ = _r2_job(r2, owner)

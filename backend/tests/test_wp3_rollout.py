@@ -144,11 +144,11 @@ def test_proxy_video_can_be_switched_off(client, monkeypatch, tmp_path):
     job = store.create(None, {})
     store.update(job.id, status="awaiting_review",
                  normalized_path=str(d / "normalized.mp4"))
-    monkeypatch.setenv("CLEO_PROXY_VIDEO", "0")
+    monkeypatch.delenv("CLEO_PROXY_VIDEO", raising=False)
     r = client.get(f"/jobs/{job.id}/proxy-video")
     assert (r.status_code, r.json()) == (404, {"detail": "proxy_not_ready", "code": "proxy_not_ready", "params": {}})
     assert client.get(f"/jobs/{job.id}").json()["has_proxy"] is False
-    monkeypatch.delenv("CLEO_PROXY_VIDEO")
+    monkeypatch.setenv("CLEO_PROXY_VIDEO", "direct")
     assert client.get(f"/jobs/{job.id}/proxy-video").status_code == 200
     assert client.get(f"/jobs/{job.id}").json()["has_proxy"] is True
 

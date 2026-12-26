@@ -452,7 +452,7 @@ def test_parity_local_and_modal_store_the_same(leader, analysis, r2,
 
 
 def _without_preview(output_dir):
-    """analyze_only's result with CLEO_PROXY_VIDEO=1: no preview.mp4."""
+    """analyze_only's result with CLEO_PROXY_VIDEO=direct: no preview.mp4."""
     res = _full_result(output_dir)
     Path(res["preview_path"]).unlink()
     res["preview_path"] = None
@@ -462,10 +462,10 @@ def _without_preview(output_dir):
 @pytest.mark.parametrize("executor", ["local", "modal"])
 def test_proxy_playback_stores_no_first_preview(leader, analysis, r2, fake_modal,
                                                 monkeypatch, executor):
-    """CLEO_PROXY_VIDEO=1 reaches the Modal container with the call (the
+    """CLEO_PROXY_VIDEO=direct reaches the Modal container with the call (the
     analysis there skips the first preview too), and both executors
     commit a job without one: version 0, no segments, no preview key."""
-    monkeypatch.setenv("CLEO_PROXY_VIDEO", "1")
+    monkeypatch.setenv("CLEO_PROXY_VIDEO", "direct")
     if executor == "modal":
         monkeypatch.setenv("CLEO_DISK_FACTOR", "1e9")
         monkeypatch.setenv("CLEO_EXECUTOR_INGEST", "modal")
@@ -476,7 +476,7 @@ def test_proxy_playback_stores_no_first_preview(leader, analysis, r2, fake_modal
     assert ts().get(tid).executor == executor
     if executor == "modal":
         [kw] = fake_modal.spawns
-        assert kw["env"]["CLEO_PROXY_VIDEO"] == "1"
+        assert kw["env"]["CLEO_PROXY_VIDEO"] == "direct"
     got = store.get(job.id)
     p = f"jobs/{job.id}/"
     assert got.status == "awaiting_review"
@@ -1951,17 +1951,19 @@ def test_container_refuses_another_bucket(analysis, r2, fake_modal):
 
 
 def test_env_forwarding(monkeypatch):
+    assert modal_analyze.forward_env()["CLEO_PROXY_VIDEO"] == "0"   # by itself
+    monkeypatch.setenv("CLEO_PROXY_VIDEO", "direct")
     monkeypatch.setenv("CLEO_DISFLUENT_PROMPT", "0")
     monkeypatch.setenv("GROQ_API_KEY", "secret")
     env = modal_analyze.forward_env()
     assert env == {"CLEO_DISFLUENT_PROMPT": "0",     # never a key
-                   "CLEO_PROXY_VIDEO": "1", "CLEO_EARS": "groq"}
+                   "CLEO_PROXY_VIDEO": "direct", "CLEO_EARS": "groq"}
     monkeypatch.setenv("CLEO_SUSTAINED_VOWEL_CUTS", "1")
     modal_analyze.apply_env(env)                       # a warm container
     assert os.environ["CLEO_DISFLUENT_PROMPT"] == "0"
     assert "CLEO_SUSTAINED_VOWEL_CUTS" not in os.environ
-    # proxy playback (no first preview at analysis) always comes with the
-    # call; an API from before it was on by default says nothing: off
+    # direct playback (no first preview at analysis) always comes with the
+    # call, on or off; an API that says nothing of it: off
     assert media.proxy_playback()
     monkeypatch.setenv("CLEO_PROXY_VIDEO", "0")
     assert modal_analyze.forward_env()["CLEO_PROXY_VIDEO"] == "0"
