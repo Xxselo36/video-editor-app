@@ -126,6 +126,7 @@ from backend import leader as task_leader  # noqa: E402
 from backend import uploads as upl
 from backend import prefs as user_prefs  # noqa: E402
 from backend import provider_keys  # noqa: E402
+from backend import recut  # noqa: E402
 from backend import span_transcribe as span_tx  # noqa: E402
 from backend.whisper_groq import SPOKEN_LANGUAGES  # noqa: E402
 from backend import worker as task_worker  # noqa: E402
@@ -8902,10 +8903,12 @@ def _server_rev(cur: float) -> float:
 # rebuilds server-side; WP5's editor plays the proxy instead) ────────
 # The source comes from a local LRU cache of proxies
 # (CLEO_TMP_ROOT/proxy-cache/{id}.mp4, filled from proxy_key, else
-# mezz_key, on a miss; _proxy_cache_limit); the preview is
-# encoded in the job's workspace and stored as preview/v{n+1}.mp4; one
-# write then points the job at it; the old version is deleted a day
-# later (media_gc).
+# mezz_key, on a miss; _proxy_cache_limit); the preview is put
+# together in the job's workspace from the one before it (backend/recut.py;
+# else encoded whole) and stored as preview/v{n+1}.mp4; one write then
+# points the job at it; the old version is deleted a day later (media_gc).
+# The newest stays in the cache, {id}.{hash of its key}.mp4: the next edit
+# starts from it.
 
 _PROXY_CACHE_LOCKS: dict[str, threading.Lock] = {}
 _PROXY_CACHE_GUARD = threading.Lock()
@@ -8933,7 +8936,13 @@ def _proxy_in_use(job_id: str):
 
 def _proxy_busy(path: Path) -> bool:
     with _PROXY_CACHE_GUARD:
-        return _PROXY_IN_USE.get(path.stem, 0) > 0
+        return _PROXY_IN_USE.get(_cached_job(path), 0) > 0
+
+
+def _cached_job(path: Path) -> str:
+    """The project a file of the cache belongs to: {id}.mp4 its proxy,
+    {id}.{hash}.mp4 a preview of it."""
+    return path.name.split(".", 1)[0]
 
 
 def _proxy_cache_dir() -> Path:
@@ -8947,6 +8956,7 @@ def _proxy_cache_lock(job_id: str) -> threading.Lock:
 
 def _proxy_cache_drop(job_id: str) -> None:
     (_proxy_cache_dir() / f"{job_id}.mp4").unlink(missing_ok=True)
+    _drop_cached_previews(job_id)
     with _PROXY_CACHE_GUARD:
         _PROXY_CACHE_LOCKS.pop(job_id, None)
 
@@ -9021,7 +9031,7 @@ def _proxy_cache_reclaim(want: float, dry_run: bool = False) -> int:
     cutoff = time.time() - _proxy_reclaim_min_age_s()
     files = [(m, size, p) for m, size, p in _proxy_cache_files()
              if m < cutoff and not _proxy_busy(p)
-             and not _proxy_cache_lock(p.stem).locked()]
+             and not _proxy_cache_lock(_cached_job(p)).locked()]
     reclaimable = sum(size for _, size, _ in files)
     if reclaimable < want:
         return 0
@@ -9031,7 +9041,7 @@ def _proxy_cache_reclaim(want: float, dry_run: bool = False) -> int:
     for _, size, path in files:
         if freed >= want:
             break
-        lock = _proxy_cache_lock(path.stem)
+        lock = _proxy_cache_lock(_cached_job(path))
         if not lock.acquire(blocking=False):
             continue   # being fetched / refreshed right now
         try:
@@ -9088,6 +9098,72 @@ def _fetch_proxy(key: str, path: Path, where: str) -> None:
         tmp.unlink(missing_ok=True)
 
 
+def _cached_preview_path(job_id: str, key: str) -> Path:
+    name = hashlib.sha256(key.encode()).hexdigest()[:12]
+    return _proxy_cache_dir() / f"{job_id}.{name}.mp4"
+
+
+def _drop_cached_previews(job_id: str, but: Path | None = None) -> None:
+    for path in _proxy_cache_dir().glob(f"{job_id}.*.mp4"):
+        if path != but:
+            path.unlink(missing_ok=True)
+
+
+def _cached_preview(job: Job) -> str:
+    """Local copy of the job's stored preview, from the cache or fetched
+    into it."""
+    path = _cached_preview_path(job.id, job.preview_key)
+    if path.is_file():
+        os.utime(path)
+        return str(path)
+    where = media.store_of(job)
+    size = ((job.media_bytes or {}).get(job.preview_key)
+            or media.size(job.preview_key, store=where) or 0)
+    _proxy_cache_trim(path, room=size)
+    _fetch_proxy(job.preview_key, path, where)
+    _drop_cached_previews(job.id, but=path)
+    return str(path)
+
+
+def _keep_preview(out: Path, job_id: str, key: str) -> None:
+    """Move the preview just stored under `key` into the cache, in place of
+    the one before it. Best effort: without it the next edit fetches it."""
+    path = _cached_preview_path(job_id, key)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(out, path)
+        _drop_cached_previews(job_id, but=path)
+        _proxy_cache_trim(keep=path)
+    except OSError as e:
+        print(f"[preview] not kept: {type(e).__name__}", flush=True)
+
+
+def _recut_preview(job: Job, source: str, segments,
+                   effects: list[dict] | None, out: Path) -> bool:
+    """The preview from the job's stored one (backend/recut.py). False when
+    it has to be made whole: there is none, it doesn't fit, or anything at
+    all went wrong."""
+    if (not job.preview_key or not job.preview_segments
+            or not _env_int("CLEO_RECUT", 1)):
+        return False
+    started = time.monotonic()
+    try:
+        done = recut.recut(source, _cached_preview(job), job.preview_segments,
+                           job.preview_effects, segments, effects, str(out))
+    except recut.FullPass as e:
+        why = str(e)
+    except Exception as e:  # noqa: BLE001 - the full pass is the way out
+        why = type(e).__name__
+    else:
+        print(f"[preview] recut: job={job.id} pieces={done['pieces']} "
+              f"encoded={done['encoded']}/{done['frames']} "
+              f"elapsed={time.monotonic() - started:.1f}", flush=True)
+        return True
+    print(f"[preview] made whole: job={job.id} reason={why} "
+          f"after={time.monotonic() - started:.1f}", flush=True)
+    return False
+
+
 def _rebuild_preview(job_id: str, source: str | None, segments,
                      effects: list[dict] | None = None) -> None:
     """Render the cut preview from `source` (a local file: the proxy or
@@ -9107,7 +9183,9 @@ def _rebuild_preview(job_id: str, source: str | None, segments,
         with _proxy_in_use(job_id):
             if source is None:
                 source = _cached_proxy(job)
-            if effects is None:
+            if _recut_preview(job, source, segments, effects, out):
+                pass
+            elif effects is None:
                 _ffmpeg_cuts_preview(source, segments, str(out))
             else:
                 _ffmpeg_cuts_preview(source, segments, str(out), effects)
@@ -9116,6 +9194,8 @@ def _rebuild_preview(job_id: str, source: str | None, segments,
         where = media.store_of(job)
         size = media.put_file(out, key, content_type="video/mp4",
                               store=where)
+        if where != "local":
+            _keep_preview(out, job_id, key)
     finally:
         _drop_workspace(ws)
     shown = [[float(s), float(e)] for s, e in segments]

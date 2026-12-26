@@ -1449,7 +1449,7 @@ Weitere, nur bei Bedarf: `CLEO_BACKFILL_BATCH` (5 Jobs pro Stunde),
 `CLEO_BACKFILL_MBPS` (40), `CLEO_BACKFILL_MAKE_PROXY` (1; 0 = fehlende
 Proxies nicht erzeugen), `CLEO_MEDIA_ORPHAN_MAX` (200 Präfixe pro Lauf),
 `CLEO_MEDIA_OWNER_REARM` (nur einmalig nach Umzug/Restore, 10.7),
-`CLEO_PROXY_CACHE_GB` (5, aber nie mehr als 40 % der Platte, auf der der
+`CLEO_PROXY_CACHE_GB` (die Proxys und je Projekt die letzte Vorschau: 5, aber nie mehr als 40 % der Platte, auf der der
 Cache liegt; was gilt, zeigt `GET /admin/capacity`), `CLEO_PROBE_WORKERS` (4),
 `CLEO_MODAL_DEADLINE_S_PER_GB` (60, siehe 9.3), `CLEO_MEDIA_ROOT`
 (Ordner der lokalen Medien, Default `<CLEO_WORK_ROOT>/media`),
@@ -1718,9 +1718,12 @@ Weiterleitung; Download öffnet).
   auch wenn `CLEO_MAX_UPLOAD_GB` mehr erlaubt (`GET /config` meldet
   dann 5 GB, `/uploads/presign` lehnt mehr mit 413 ab).
 - **Editor-Wiedergabe macht Ärger:** `CLEO_PROXY_VIDEO` löschen, falls es
-  auf `direct` steht. Nach einem Schnitt rechnet unser Server eine neue
-  Vorschau, zwei zugleich für alle (`CLEO_REBUILD_WORKERS`). Bei
-  Problemen mit R2-Links allgemein zusätzlich `CLEO_MEDIA_PRESIGN=standard`.
+  auf `direct` steht. Nach einem Schnitt macht unser Server eine neue
+  Vorschau, zwei zugleich für alle (`CLEO_REBUILD_WORKERS`): Er kopiert
+  sie aus der vorigen und rechnet nur die Stellen neu, an denen sich
+  etwas geändert hat (`backend/recut.py`; im Log `[preview] recut`, oder
+  `made whole` mit dem Grund). `CLEO_RECUT=0` rechnet sie wieder jedes
+  Mal ganz. Bei Problemen mit R2-Links allgemein zusätzlich `CLEO_MEDIA_PRESIGN=standard`.
 - **Renders aus R2 machen Ärger:** `CLEO_MODAL_RENDER_FN` löschen → alter
   Weg. Achtung: der alte Weg (`render_burn_concat`) macht nur **zwei
   Exporte zugleich** statt 40 (11.1) und hat auf Modal ein hartes Limit

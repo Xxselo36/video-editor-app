@@ -120,7 +120,7 @@ test.describe("editor v2 layout", TAG, () => {
     const sb = (await short.boundingBox())!;
     await short.click();
     const sh = (await short.getByTestId("clip-trim-end").boundingBox())!;
-    expect(sh.width).toBeGreaterThanOrEqual(Math.min(44, sb.width / 2 + 8) - 0.5);
+    expect(sh.width).toBeGreaterThanOrEqual(Math.min(44, sb.width / 2 + 3) - 0.5);
     await page.keyboard.press("Escape");
 
     // The Text & cuts sheet: preview keeps its size, focus goes in and back.

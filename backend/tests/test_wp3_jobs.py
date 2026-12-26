@@ -530,7 +530,9 @@ def test_preview_rebuild_uses_the_proxy_cache_and_a_new_key(client, r2,
         assert got.preview_key == f"{p}preview/v{n}.mp4"
         assert got.preview_version == n and got.preview_segments == segs
         assert storage.head(got.preview_key) == 9
-    assert fetched == [p + "proxy.mp4"]      # cached after the first miss
+    # Cached after the first miss. (The stored previews here are no videos:
+    # each is made whole, tests/test_recut.py has the others.)
+    assert fetched == [p + "proxy.mp4", p + "preview/v1.mp4"]
     assert [c[0] for c in cuts] == [b"PROXY", b"PROXY"]
     assert (M._TMP_ROOT / "proxy-cache" / f"{job.id}.mp4").is_file()
     # Superseded versions go a day later (a player may stream them).

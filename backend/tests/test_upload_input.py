@@ -327,6 +327,8 @@ OUR_OWN = {
         "_grab_thumbnail", "_has_audio", "_image_size", "_make_proxy",
         "_mezz_through", "_pick_best_frame", "_scale_down", "_square_mezz",
         "_start_time", "_video_size", "make_filmstrip", "make_poster"},
+    "backend/recut.py": {"_encode", "_picture", "_read_video", "recut",
+                         "sound"},
     "backend/span_transcribe.py": {"extract_audio"},
     "backend/whisper_groq.py": {"_extract_chunk", "_probe_duration"},
 }
