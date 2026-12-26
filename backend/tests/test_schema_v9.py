@@ -51,6 +51,7 @@ def rule_off(monkeypatch):
 
 
 def test_v9_comes_beside_an_older_container(database, monkeypatch, rule_off):  # noqa: F811
+    monkeypatch.setattr(pg, "MIGRATIONS", pg.MIGRATIONS[:9])
     with monkeypatch.context() as old:
         old.setattr(pg, "MIGRATIONS", pg.MIGRATIONS[:8])
         assert database.apply_schema() == [1, 2, 3, 4, 5, 6, 7, 8]

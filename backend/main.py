@@ -3086,6 +3086,7 @@ app.add_api_route("/ready", ready, methods=["HEAD"], include_in_schema=False)
 STATUS_CODES = ("spend_high", "spend_cap", "analyses_failing",
                 "breaker_open", "backup_stale", "cleanup_failing",
                 "anthropic_key", "groq_key", "groq_low", "ears_failed",
+                "modal_half", "modal_high",
                 "access_config", "status_error")
 _STATUS_TTL_S = 60.0
 # Longer than this (a hung database): status_error.
@@ -3231,6 +3232,8 @@ def status_alerts(now: float | None = None) -> list[str]:
                    or _groq_works(now)))
     check("groq_low", lambda: _groq_low(now) and _groq_works(now))
     check("ears_failed", lambda: _ears_failed(now))
+    for code in ("modal_half", "modal_high"):
+        check(code, lambda c=code: costs.modal_warning(now) == c)
     # The access settings can't work as set (e.g. the gate on without a
     # way to read verified e-mail addresses): nobody would get in.
     check("access_config", lambda: access.config_problem() is not None)

@@ -76,7 +76,7 @@ BETA_COLUMNS = ["email_norm", "email", "grant_id", "added_at",
                 "activated_at", "removed_at", "note", "added_by", "user_id",
                 "first_seen_at", "last_seen_at", "updated_at"]
 SPEND_COLUMNS = ["id", "at", "owner_id", "job_id", "stage", "usd_providers",
-                 "usd_railway", "test"]
+                 "usd_railway", "test", "usd_modal"]
 
 
 def _cols(conn, table: str) -> list[tuple[str, str]]:
@@ -298,15 +298,15 @@ def test_postgres_adds_v6_once_on_top_of_v5(pg_server, monkeypatch, capsys):
     database = pg.Database(url, max_size=4)
     try:
         # (What came after it comes with it: test_schema_v7.py, _v8.py.)
-        assert database.apply_schema() == [6, 7, 8, 9]
-        assert "applied schema migration(s) [6, 7, 8, 9]" in \
+        assert database.apply_schema() == [6, 7, 8, 9, 10]
+        assert "applied schema migration(s) [6, 7, 8, 9, 10]" in \
             capsys.readouterr().out
         assert database.apply_schema() == []
-        assert database.schema_version() == 9 == pg.MIGRATIONS[-1][0]
+        assert database.schema_version() == 10 == pg.MIGRATIONS[-1][0]
         with database.connection() as conn:
             assert [r[0] for r in conn.execute(
                 "SELECT version FROM schema_migrations ORDER BY version")] \
-                == [1, 2, 3, 4, 5, 6, 7, 8, 9]
+                == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
             [indexdef] = conn.execute(
                 "SELECT indexdef FROM pg_indexes WHERE indexname = "
                 "'usage_grant'").fetchone()
@@ -336,7 +336,7 @@ def test_postgres_adds_v6_once_on_top_of_v5(pg_server, monkeypatch, capsys):
         with monkeypatch.context() as m:
             m.setattr(pg, "MIGRATIONS", pg.MIGRATIONS[:5])
             assert database.apply_schema() == []
-        assert "the database schema (v9) is newer than this code (v5)" in \
+        assert "the database schema (v10) is newer than this code (v5)" in \
             capsys.readouterr().out
     finally:
         database.close()
@@ -373,7 +373,7 @@ def test_postgres_applies_v6_again_where_it_is_recorded_but_missing(
     capsys.readouterr()
     database = pg.Database(url, max_size=4)
     try:
-        assert database.apply_schema() == [6, 7, 8, 9]
+        assert database.apply_schema() == [6, 7, 8, 9, 10]
         out = capsys.readouterr().out
         assert "schema v6 is recorded, but its tables or columns are " \
             "missing" in out
@@ -399,7 +399,7 @@ def test_postgres_applies_v6_again_where_it_is_recorded_but_missing(
             assert accounts.beta_get("person@example.com") is None
         assert database.apply_schema() == []
         assert "missing" not in capsys.readouterr().out
-        assert database.schema_version() == 9
+        assert database.schema_version() == 10
     finally:
         database.close()
 

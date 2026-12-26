@@ -7,7 +7,7 @@
  */
 import { plural } from "@/lib/i18n/plural";
 import type { DashLang } from "./entry";
-import { usd } from "./format";
+import { usd, usdRound } from "./format";
 import { en, SAY, type AdminKey, type Say } from "./messages";
 import type { Overview, Warning } from "./types";
 
@@ -34,6 +34,12 @@ function words(w: Warning, o: Overview, t: Say, lang: DashLang): { title: string
       const spent = o.costs?.last_24h.providers;
       const first = spent === undefined ? t("w.spend_high.noSum") : t("w.spend_high.sum", { amount: usd(spent, lang) });
       return { title: t("w.spend_high"), body: t("w.spend_high.body", { first }) };
+    }
+    case "modal_half":
+    case "modal_high": {
+      const month = o.costs?.modal_month;
+      const first = month ? t("w.modal.sum", { amount: usd(month.usd, lang), level: usdRound(month.limit_usd, lang) }) : "";
+      return { title: t(`w.${w.code}`), body: t("w.modal.body", { first }).trim() };
     }
     case "access_config": {
       // (Without a name for the problem: "other", ours.)
