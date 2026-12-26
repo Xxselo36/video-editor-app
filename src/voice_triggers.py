@@ -526,13 +526,12 @@ def collect_whisper_words(transcription: dict) -> list[dict]:
     # command 'Cleo cut' (Whisper transcribes fillers since the prompt
     # asks for them).
     from src.filler_detection import _is_vocalisation
+    language = transcription.get("language")
     words = []
     for seg in transcription.get("segments", []):
         seg_words = []
         for w in seg.get("words") or []:
-            _t = (w.get("word", w.get("text", "")) or "").strip().lower().strip(
-                ".,!?;:\"'()[]…–—-")
-            if _t and _is_vocalisation(_t):
+            if _is_vocalisation(w.get("word", w.get("text", "")), language):
                 continue
             # word_timestamps gives "word" or "text"; normalize key
             entry = {

@@ -831,8 +831,9 @@ def analyze_video(
         _real_words: list[tuple[float, float]] = []
         for _seg in (analyzer._transcription or {}).get("segments", []):
             for _w in _seg.get("words") or []:
-                _t = (_w.get("word") or "").strip().lower().strip(".,!?;:\"'()[]…–—-")
-                if not _t or _isvoc(_t):
+                _t = (_w.get("word") or "").strip()
+                if not _t.strip(".,!?;:\"'()[]…–—-") or _isvoc(
+                        _t, analyzer._transcription.get("language")):
                     continue
                 try:
                     _ws, _we = float(_w["start"]), float(_w["end"])
