@@ -1065,7 +1065,9 @@ CLEO_DB_BACKEND        = leer lassen (= Postgres, wenn DATABASE_URL gesetzt).
                          sqlite   → SQLite erzwingen (Rollback, siehe 8.3)
                          postgres → Postgres Pflicht: ohne DATABASE_URL
                                     startet das Backend nicht
-CLEO_DB_POOL_MAX       = optional, Default 10 Verbindungen pro Prozess
+CLEO_DB_POOL_MAX       = optional, Default 30 Verbindungen pro Prozess (sie
+                         öffnen sich erst bei Bedarf; Postgres erlaubt 100,
+                         und bei einem Deploy laufen kurz zwei Server)
 CLEO_DB_BOOT_WAIT_S    = optional, Default 180: so lange wartet ein Boot
                          nach dem Umzug auf ein nicht erreichbares Postgres
                          (Retry mit Backoff), bevor er abbricht (8.2)
@@ -1360,6 +1362,7 @@ sofort. Überwachung und Alarme: `OPERATIONS.md`.
 |---|---|---|
 | `CLEO_SPEND_CAP_USD_PER_DAY` | `25` | Ausgaben der letzten 24 h (Buchungen wie `/admin/costs` `spend_last_24h_usd`, ohne Kosten-Tests), ab denen neue Uploads 503 `beta_full_today` (+ `resets_at`: ab wann es wieder geht, `Retry-After: 3600`) bekommen; neue Exporte erst ab dem Doppelten; Laufendes läuft weiter. `0` = aus (OPERATIONS.md „Tagesdeckel für Ausgaben“) |
 | `CLEO_SPEND_ALERT_USD_PER_DAY` | `10` | ab hier meldet `GET /status` `spend_high`, und der GitHub-Kosten-Check nimmt dieselbe Schwelle (außer das Repo-Secret `COST_ALERT_USD_PER_DAY` nennt eine eigene). `0` = aus (der GitHub-Check prüft dann gegen 10) |
+| `CLEO_MODAL_LIMIT_USD` | `42.5` | das Monatslimit bei Modal („Workspace budget“ auf modal.com/settings/usage, Guthaben mitgezählt). Nach unserer eigenen Schätzung meldet `GET /status` ab der Hälfte `modal_half`, ab 80 % `modal_high`; das Dashboard zeigt den Stand unter Kosten. Nach jeder Änderung bei Modal hier nachtragen (OPERATIONS.md „Modals Monatslimit“). `0` = aus |
 | `CLEO_ENV` | leer | `production`: zählt als Produktion, auch wenn die Railway-Umgebung anders heißt (sonst: `RAILWAY_ENVIRONMENT_NAME=production`, setzt Railway selbst). Empfohlen, auf Railway setzen |
 
 - **`GET /status`** (öffentlich, für den externen Monitor):
@@ -2017,11 +2020,11 @@ Versuch eines Tasks), `backend/pg_tasks.py` / `backend/jobs.py`
 | `CLEO_TASK_QUEUE` | aus | `1`: Task-Warteschlange an (dieser Abschnitt). Löschen = zurück zu WP1 |
 | `CLEO_EXECUTOR_INGEST` | `local` (auch wenn `MODAL_TOKEN_ID` gesetzt ist) | `modal`: Analysen laufen auf Modal statt auf Railway (Phase P1, **11.5**). Braucht `CLEO_TASK_QUEUE=1`, `CLEO_MEDIA_BACKEND=r2` und `MODAL_TOKEN_ID` — sonst startet das Backend nicht (`[queue] NOT STARTING`); ohne `CLEO_TASK_QUEUE` wird es ignoriert (Log-Hinweis) |
 | `CLEO_EXECUTOR_RENDER` | `local` | `modal` gibt es für Renders nicht (sie laufen schon vom `local`-Executor aus auf Modal, `CLEO_MODAL_RENDER_FN`) — gesetzt startet das Backend nicht |
-| `CLEO_MAX_RUNNING_INGEST` | `CLEO_MAX_ANALYZE`, sonst 2; mit `CLEO_EXECUTOR_INGEST=modal`: **20** | gleichzeitige Analysen (wie bisher `CLEO_MAX_ANALYZE`; mit Modal brauchen sie hier weder Platte noch CPU) |
+| `CLEO_MAX_RUNNING_INGEST` | `CLEO_MAX_ANALYZE`, sonst 2; mit `CLEO_EXECUTOR_INGEST=modal`: **40** | gleichzeitige Analysen (wie bisher `CLEO_MAX_ANALYZE`; mit Modal brauchen sie hier weder Platte noch CPU) |
 | `CLEO_MAX_RUNNING_RENDER` | `CLEO_MAX_RENDER`, sonst **40** mit `CLEO_MODAL_RENDER_FN=render_r2` (10.1), 4 mit Modal ohne render_r2, 2 ohne Modal | gleichzeitige Exporte. Mit render_r2 liest und schreibt Modal selbst, Railway wartet nur. Exporte, deren Dateien über Railways Platte laufen (der alte Weg, render_r2 fehlt, Render auf Railway), sind immer nur zu zweit dran, die übrigen warten |
 | `CLEO_SOCIAL_WORKERS` | 16 (ohne Warteschlange 4) | so viele Post-Texte schreibt Claude gleichzeitig; ein Export wartet höchstens 75 s auf seinen und kommt sonst ohne |
-| `CLEO_MAX_QUEUE` | 20; mit `CLEO_EXECUTOR_INGEST=modal`: 200 | wartende Analysen, danach 503 `server_busy` (wie bisher) |
-| `CLEO_MAX_ACTIVE_PER_USER` | 2 | laufende Jobs pro **angemeldetem** Konto, danach 429 (wie bisher); für anonyme Besucher gilt keins (bewusst, OPERATIONS.md „Tagesdeckel für Ausgaben“) |
+| `CLEO_MAX_QUEUE` | 20; mit `CLEO_EXECUTOR_INGEST=modal`: **500** | wartende Analysen, danach 503 `server_busy` (wie bisher) |
+| `CLEO_MAX_ACTIVE_PER_USER` | 2 | laufende Jobs pro **angemeldetem** Konto, danach 429 (wie bisher). Die AGB nennen die Zahl (`backend/terms_text.py`, „Gleichzeitig“): nur zusammen mit ihnen ändern; für anonyme Besucher gilt keins (bewusst, OPERATIONS.md „Tagesdeckel für Ausgaben“) |
 | `CLEO_TASK_MAX_ATTEMPTS` | 3 | gezählte Versuche (verlorene Lease, Infrastruktur-Fehler) |
 | `CLEO_TASK_RETRY_BACKOFF_S` | `30,120,600` | Wartezeit vor Versuch 2, 3, … |
 | `CLEO_TASK_LEASE_S` / `CLEO_TASK_HEARTBEAT_S` | 180 / 30 | ohne Heartbeat so lange → Reaper holt den Task zurück |
@@ -2191,14 +2194,27 @@ und mehr als 2 Analysen laufen auf Railway nie gleichzeitig.
    10 min) — genau der Fall, der heute mit 507 abgelehnt wird.
 4. **Railway → Backend-Service → Variables:** `CLEO_EXECUTOR_INGEST` =
    `modal` → Deploy. Im Log beim Start:
-   `[queue] task queue ON (CLEO_TASK_QUEUE=1): executors ingest=modal render=local, running limits 20/40, queue cap 200`.
+   `[queue] task queue ON (CLEO_TASK_QUEUE=1): executors ingest=modal render=local, running limits 40/40, queue cap 500`.
    Pro Analyse: `[modal] analyze_r2 for job … spawned, deadline … s`.
-   `GET /admin/queue` zeigt `"executor": "modal"`, `limit` 20,
-   `max_queue` 200.
-5. Optional `CLEO_MAX_RUNNING_INGEST` (20) und `CLEO_MAX_QUEUE` (200)
+   `GET /admin/queue` zeigt `"executor": "modal"`, `limit` 40,
+   `max_queue` 500.
+5. Optional `CLEO_MAX_RUNNING_INGEST` (40) und `CLEO_MAX_QUEUE` (500)
    anpassen. Schreibt Groq das Gesprochene auf (11.6), ist meist Groq die
    echte Obergrenze: das Audio-Budget `CLEO_GROQ_ASH_BUDGET` (11.1) lässt
    Analysen sonst warten.
+6. **40 zugleich ausprobieren** (einmal, in einem ruhigen Moment; kostet
+   etwa 1 bis 4 USD, vorher auf modal.com/settings/usage nachsehen, ob so viel
+   frei ist): GitHub → Actions → „Load test (WP7)“ → Run workflow mit
+   `scenario` = `burst`, `args` =
+   `--executor modal --clips synthetic:2x60 --window 20 --render --max-usd 6`,
+   Kosten-Häkchen an. Im Log steht `ingest executor modal, 40 parallel + 500
+   queued`. Etwa eine Minute nach `uploading 60 clips` „Ops inspect“ starten:
+   unter „task queue now“ steht `ingest (modal): queued 20 …, running 40/40`
+   (ungefähr), kein Breaker ist offen. Am Ende ist der Lasttest grün: 60
+   angenommen, 60 fertig, keins doppelt, die Schlange so schnell wie
+   vorhergesagt. `/status` nennt danach weder `ears_failed` noch
+   `breaker_open`. Der Lauf löscht seine Videos selbst. Klemmt etwas:
+   `CLEO_MAX_RUNNING_INGEST=20` auf Railway, dann ist es wie vorher.
 
 **Ausschalten:** Railway → `CLEO_EXECUTOR_INGEST` löschen → Deploy.
 Neue Analysen laufen wieder auf Railway (mit Plattenprüfung, Limits 2/20

@@ -20,7 +20,7 @@ The server's ingest executor (GET /admin/queue: local, or modal with
 CLEO_EXECUTOR_INGEST=modal) is in the report; --executor modal refuses
 to start against a server that analyses locally. Without --max-analyze /
 --max-queue (and $CLEO_MAX_ANALYZE / $CLEO_MAX_QUEUE) the server's own
-running limit and queue cap are used — e.g. 20 / 200 with Modal.
+running limit and queue cap are used — e.g. 40 / 500 with Modal.
 """
 from __future__ import annotations
 

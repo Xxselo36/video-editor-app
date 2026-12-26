@@ -6,7 +6,7 @@ psycopg stays out of the desktop app, the Modal image and SQLite
 deployments.
 
 Connection: psycopg_pool.ConnectionPool(min_size=1, max_size=
-CLEO_DB_POOL_MAX, default 10), prepare_threshold=None (no prepared
+CLEO_DB_POOL_MAX, default 30), prepare_threshold=None (no prepared
 statements, so a transaction pooler such as PgBouncer / Neon's pooled
 URL doesn't break the queries), 5 s connect timeout, autocommit off:
 every `with database.connection()` block is one transaction (commit on
@@ -80,12 +80,20 @@ CONNECT_TIMEOUT_S = 5
 RECONNECT_TIMEOUT_S = 20.0
 
 
+# An upload takes about 70 short transactions until it is in line. 40 that come
+# in the same second, with 40 exports and 30 people in the editor, waited
+# mostly for a connection: with 10 of them they were in line after 14 s, with
+# 30 after 8 (measured with 4 ms to Postgres and back). They open when they
+# are needed. Postgres allows 100, and during a deploy two servers run.
+POOL_MAX = 30
+
+
 def pool_max() -> int:
     try:
         return max(1, int(os.environ.get("CLEO_DB_POOL_MAX", "").strip()
-                          or 10))
+                          or POOL_MAX))
     except ValueError:
-        return 10
+        return POOL_MAX
 
 
 # ── schema ───────────────────────────────────────────────────────────

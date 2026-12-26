@@ -7960,7 +7960,7 @@ _CAPACITY_LIMITS: dict[str, Callable[[], Any]] = {
     "CLEO_MAX_UPLOAD_GB": _max_upload_gb,
     "CLEO_MAX_MINUTES": lambda: _max_minutes(light=False),
     "CLEO_MAX_MINUTES_LIGHT": lambda: _max_minutes(light=True),
-    # With the task queue its own cap (taskq.max_queue: 200 with the
+    # With the task queue its own cap (taskq.max_queue: 500 with the
     # Modal executor), not the WP1 default.
     "CLEO_MAX_QUEUE": lambda: (taskq.max_queue() if taskq.enabled()
                                else _env_int("CLEO_MAX_QUEUE", 20)),
