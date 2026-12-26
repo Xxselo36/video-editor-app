@@ -91,7 +91,7 @@ function Used({ title, amount, pct, danger, children }: { title: string; amount?
 }
 
 /** Modal's monthly limit, and how near it is by our own count
- *  (backend/costs.py modal_month; the warnings begin where the bar turns). */
+ *  (backend/costs.py modal_month; modal_warning). */
 function ModalMonth({ month }: { month: NonNullable<Costs["modal_month"]> }) {
   const { t, lang } = useStrings();
   return (

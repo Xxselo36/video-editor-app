@@ -129,9 +129,9 @@ describe("what a warning claims", () => {
     const costs = { today: day(1), last_24h: day(1), last_7d: day(9), last_30d: day(40), by_stage_30d: [], daily: [], ledger_since: null, modal_month: { usd: 34.2, limit_usd: 42.5 } };
     const [high] = said({ code: "modal_high", level: "danger" }, { costs }, "en");
     expect(high).toMatchObject({ level: "danger", title: en["w.modal_high"] });
-    expect(high.body).toMatch(/^About \$34\.20 of \$42\.50 since the 1st, by our own estimate\. .*Modal stops all work.*modal\.com\/settings\/usage.*CLEO_MODAL_LIMIT_USD/);
+    expect(high.body).toMatch(/^About \$34\.20 of \$42\.50 since the 1st, by our own estimate \(rather too high than too low\)\. .*Modal stops all work.*modal\.com\/settings\/usage.*CLEO_MODAL_LIMIT_USD/);
     const [half] = said({ code: "modal_half", level: "warn" }, { costs }).map((w) => w.body);
-    expect(half).toMatch(/^Seit dem 1\. etwa 34,20.\$ von 42,50.\$, von uns geschätzt\. .*stoppt Modal alles.*modal\.com\/settings\/usage.*CLEO_MODAL_LIMIT_USD/);
+    expect(half).toMatch(/^Seit dem 1\. etwa 34,20.\$ von 42,50.\$, von uns geschätzt \(eher zu hoch als zu niedrig\)\. .*stoppt Modal alles.*modal\.com\/settings\/usage.*CLEO_MODAL_LIMIT_USD/);
     // (The costs couldn't be read: what to do is said all the same.)
     expect(said({ code: "modal_half", level: "warn" }, {}, "en")[0].body).toMatch(/^Once it is reached/);
   });

@@ -1362,7 +1362,7 @@ sofort. Überwachung und Alarme: `OPERATIONS.md`.
 |---|---|---|
 | `CLEO_SPEND_CAP_USD_PER_DAY` | `25` | Ausgaben der letzten 24 h (Buchungen wie `/admin/costs` `spend_last_24h_usd`, ohne Kosten-Tests), ab denen neue Uploads 503 `beta_full_today` (+ `resets_at`: ab wann es wieder geht, `Retry-After: 3600`) bekommen; neue Exporte erst ab dem Doppelten; Laufendes läuft weiter. `0` = aus (OPERATIONS.md „Tagesdeckel für Ausgaben“) |
 | `CLEO_SPEND_ALERT_USD_PER_DAY` | `10` | ab hier meldet `GET /status` `spend_high`, und der GitHub-Kosten-Check nimmt dieselbe Schwelle (außer das Repo-Secret `COST_ALERT_USD_PER_DAY` nennt eine eigene). `0` = aus (der GitHub-Check prüft dann gegen 10) |
-| `CLEO_MODAL_LIMIT_USD` | `42.5` | das Monatslimit bei Modal („Workspace budget“ auf modal.com/settings/usage, Guthaben mitgezählt). Nach unserer eigenen Schätzung meldet `GET /status` ab der Hälfte `modal_half`, ab 80 % `modal_high`; das Dashboard zeigt den Stand unter Kosten. Nach jeder Änderung bei Modal hier nachtragen (OPERATIONS.md „Modals Monatslimit“). `0` = aus |
+| `CLEO_MODAL_LIMIT_USD` | `42.5` | das Monatslimit bei Modal („Workspace budget“ auf modal.com/settings/usage, Guthaben mitgezählt). Nach unserer eigenen Schätzung meldet `GET /status` ab der Hälfte `modal_half` (solange vom Limit mehr verbraucht ist als vom Monat vorbei), ab 80 % `modal_high`; das Dashboard zeigt den Stand unter Kosten. Nach jeder Änderung bei Modal hier nachtragen (OPERATIONS.md „Modals Monatslimit“). `0` = aus |
 | `CLEO_ENV` | leer | `production`: zählt als Produktion, auch wenn die Railway-Umgebung anders heißt (sonst: `RAILWAY_ENVIRONMENT_NAME=production`, setzt Railway selbst). Empfohlen, auf Railway setzen |
 
 - **`GET /status`** (öffentlich, für den externen Monitor):

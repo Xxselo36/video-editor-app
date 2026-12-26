@@ -23,6 +23,7 @@ against the providers' current price pages before relying on them.
 """
 from __future__ import annotations
 
+import calendar
 import json
 import math
 import os
@@ -258,13 +259,20 @@ def modal_month(now: float | None = None) -> dict[str, float]:
 
 
 def modal_warning(now: float | None = None) -> str | None:
-    """GET /status's code for it: "modal_half" or "modal_high"."""
+    """GET /status's code for it: "modal_high", or "modal_half" while more of
+    the limit is gone than of the month: half of it on the 26th is fine, and
+    an alarm that stands for days hides the next one."""
     if modal_limit_usd() <= 0:
         return None
+    now = time.time() if now is None else now
     month = modal_month(now)
     share = month["usd"] / month["limit_usd"]
+    day = datetime.fromtimestamp(now, timezone.utc)
+    passed = ((day.day - 1 + (now % 86400) / 86400)
+              / calendar.monthrange(day.year, day.month)[1])
     return ("modal_high" if share >= MODAL_HIGH
-            else "modal_half" if share >= MODAL_HALF else None)
+            else "modal_half" if share >= MODAL_HALF and share > passed
+            else None)
 
 
 def egress_usd(total_bytes: int) -> float:

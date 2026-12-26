@@ -4,8 +4,8 @@ Everything runs on one account at Modal, which stops all work once its
 monthly limit is reached. Each stage books what of its cost is Modal's (its
 containers, our speech recognition's GPUs, the data that leaves Modal) in the
 spend ledger; the sum since the first of the month (UTC) against
-CLEO_MODAL_LIMIT_USD is the owner's: GET /status from half of it on, the
-dashboard always. Schema v10 is the ledger's new column.
+CLEO_MODAL_LIMIT_USD is the owner's: GET /status from half of it on (as long
+as the month is not further on than that), the dashboard always. Schema v10 is the ledger's new column.
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ def _utc(*day) -> float:
     return datetime(*day, tzinfo=timezone.utc).timestamp()
 
 
-NOW = _utc(2026, 12, 26, 12)
+NOW = _utc(2026, 12, 10, 12)
 
 
 def _book(usd: float | None, at: float = NOW, **row) -> None:
@@ -155,6 +155,15 @@ def test_status_warns_from_half_of_the_limit_and_louder_from_80_percent(
         assert costs.modal_limit_usd() == 42.5
 
 
+def test_half_of_the_limit_is_no_news_late_in_the_month():
+    """An alarm that stands until the month ends would hide the next one."""
+    _book(25.5, _utc(2026, 12, 1))              # 60 %
+    assert M.status_alerts(_utc(2026, 12, 19, 14)) == ["modal_half"]
+    assert M.status_alerts(_utc(2026, 12, 19, 15)) == []    # 18.6 of 31 days
+    _book(8.6, _utc(2026, 12, 20))              # 80 %: always
+    assert M.status_alerts(_utc(2026, 12, 31, 23)) == ["modal_high"]
+
+
 def test_a_ledger_that_cannot_be_read_is_said(monkeypatch, capsys):
     def down(since):
         raise RuntimeError("database down")
@@ -165,15 +174,16 @@ def test_a_ledger_that_cannot_be_read_is_said(monkeypatch, capsys):
 
 def test_the_dashboard_has_the_estimate_and_the_limit(client, monkeypatch):
     monkeypatch.setenv("CLEO_ADMIN_TOKEN", "s3cret")
+    monkeypatch.setattr(costs.time, "time", lambda: NOW)
 
     def overview():
         M._STATUS.update(at=float("-inf"), alerts=None)
         return client.get("/admin/overview", headers=ADMIN).json()
-    _book(30.0, time.time())
+    _book(30.0)
     body = overview()
     assert body["costs"]["modal_month"] == {"usd": 30.0, "limit_usd": 42.5}
     assert {"code": "modal_half", "level": "warn"} in body["warnings"]
-    _book(10.0, time.time())
+    _book(10.0)
     assert {"code": "modal_high", "level": "danger"} in overview()["warnings"]
     monkeypatch.setenv("CLEO_MODAL_LIMIT_USD", "0")
     body = overview()

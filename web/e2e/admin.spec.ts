@@ -258,7 +258,7 @@ test.describe("what stands there", () => {
     });
     await page.reload();
     await expect(warning("modal_high")).toContainText("Das Monatslimit bei Modal ist fast verbraucht", { timeout: 30_000 });
-    await expect(warning("modal_high")).toContainText("Seit dem 1. etwa 35,50 $ von 42,50 $, von uns geschätzt.");
+    await expect(warning("modal_high")).toContainText("Seit dem 1. etwa 35,50 $ von 42,50 $, von uns geschätzt");
     await expect(warning("modal_high")).toContainText("modal.com/settings/usage");
     await expect(warning("modal_high")).toContainText("CLEO_MODAL_LIMIT_USD");
     expect(await horizontalOverflow(page)).toBe(0);
