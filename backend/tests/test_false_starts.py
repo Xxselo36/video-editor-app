@@ -22,6 +22,8 @@ NO_FALSE_START = [
     ("de", "Es wird besser und besser und bleibt so."),
     ("de", "Wir fliegen nach New York. New York ist groß."),
     ("de", "Wir denken an Hitler, wir denken an Stalin."),
+    ("de", "Er isst von Zeit zu Zeit zu Mittag bei uns."),
+    ("it", "Si riprende a poco a poco."),
     ("en", "On into the north and into the south."),
     ("en", "It went on and on and on until dawn."),
     ("en", "The more you learn, the more you want."),

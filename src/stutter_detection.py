@@ -41,6 +41,9 @@ _UNFINISHED = {
 }
 # (… only with a mark after them: "Leute, die in der Stadt …")
 _UNFINISHED_AT_A_MARK = {"de": frozenset("der die den dem".split())}
+# "To", as in "a poco a poco", "von Zeit zu Zeit zu".
+_TO = {"de": "zu", "es": "a", "fr": "à", "it": "a", "pt": "a", "ca": "a",
+       "ro": "la"}
 _HALT_S = 0.2
 _QUOTES = "\"'“”„«»‘’)]」』"
 # In languages written without spaces a "word" is a character or two, and
@@ -92,10 +95,10 @@ def _ends_sentence(word: dict) -> bool:
     return _ends_with(word, _SENTENCE_END) and not _ends_with(word, _BROKEN_OFF)
 
 
-def _refrain(words: list[dict], i: int, joint: str | None) -> int:
+def _refrain(words: list[dict], i: int, language: str) -> int:
     """Where "on and on and on" at `i` ends (the index after it), 0 when
     there is none: one word again and again with the same one between
-    (`joint`, the language's "and", does it with two of them)."""
+    ("and" and "to" do it with two of them)."""
     j = i + 2
     while (j < len(words) and words[j]["norm"] == words[j - 2]["norm"]
            and not _ends_sentence(words[j - 1])):
@@ -103,9 +106,12 @@ def _refrain(words: list[dict], i: int, joint: str | None) -> int:
     said = j - i
     if said < 4:
         return 0
-    if joint in (words[i]["norm"], words[i + 1]["norm"]):
+    pair = (words[i]["norm"], words[i + 1]["norm"])
+    if _TO.get(language) in pair and not _ends_with(words[i + 1], _PAUSE):
+        return j
+    if AND.get(language) in pair:
         # ("und ich, und ich habe" does start again)
-        return j if said > 4 or words[i + 1]["norm"] == joint else 0
+        return j if said > 4 or pair[1] == AND[language] else 0
     return j if said % 2 else 0
 
 
@@ -193,7 +199,6 @@ def find_stutter_cuts(
     chars = language in NO_SPACES
     if chars:
         min_ngram_size, max_ngram_size = _CHARS
-    joint = AND.get(language)
     if len(words) < 2 * min_ngram_size:
         return []
 
@@ -206,7 +211,7 @@ def find_stutter_cuts(
             i += 1
             continue
 
-        refrain = _refrain(words, i, joint)
+        refrain = _refrain(words, i, language)
         if refrain:
             i = refrain
             continue
