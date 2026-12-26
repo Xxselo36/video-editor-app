@@ -243,6 +243,29 @@ export function gapKind(pieces: readonly Piece[], a: number, b: number): PieceKi
   return best;
 }
 
+/** From this much footage the user took out themselves on, a seam is marked as theirs (s). */
+export const OWN_CUT_S = 0.5;
+
+/**
+ * The user's own cuts within [a, b] (a seam's gap) when they are worth a
+ * mark on the timeline: a deleted scene, not a few frames trimmed off.
+ * What its Restore brings back — the pauses the analysis cut around a
+ * deleted scene stay cut.
+ */
+export function ownCuts(pieces: readonly Piece[], a: number, b: number): Range[] {
+  const own: Range[] = [];
+  let len = 0;
+  for (const p of pieces) {
+    if (p.kind !== "user") continue;
+    const start = Math.max(a, p.start);
+    const end = Math.min(b, p.end);
+    if (end - start < 0.01) continue;
+    own.push({ start, end });
+    len += end - start;
+  }
+  return len >= OWN_CUT_S - EPS ? own : [];
+}
+
 /**
  * Whether the gap of a seam (source a = the clip before's end, b = the
  * clip after's start) is removed footage: b > a and no clip plays any of

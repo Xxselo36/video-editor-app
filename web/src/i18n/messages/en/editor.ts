@@ -78,6 +78,7 @@ export const enEditor = {
   "editor.save.retry": "Retry",
   "editor.save.wordFixed": "“{word}” couldn't be saved as it was and was adjusted",
   "editor.undo": "Undo",
+  "editor.deleted": "Scene deleted",
   "editor.redo": "Redo",
   "editor.formatTip": "The format is set at upload",
   "editor.exportUnsaved": "Your latest changes aren't saved yet – check your connection and export again.",
@@ -261,7 +262,6 @@ export const enEditor = {
 
   // ── Timeline ────────────────────────────────────────────────────────
   "editor.timeline": "Timeline",
-  "editor.legend.cut": "Cut",
   "editor.clipTitle": "Clip {n} · {len}",
   "editor.split": "Split",
   "editor.splitTip": "Split at the playhead · S",

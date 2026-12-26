@@ -14,6 +14,7 @@ import {
   cutWords,
   exportCaptionSource,
   gapKind,
+  ownCuts,
   labelRemoved,
   menuCounts,
   MIN_ISLAND_S,
@@ -841,5 +842,22 @@ describe("round 2: cuts never take a kept word; refusals say why; trims go betwe
     for (let i = 591; i < 620; i++) peaks[i] = 20;
     peaks[600] = 2;
     expect(wordSafeEdge(5.85, words, 0.25, peaks)).toBeCloseTo(6.005, 3);
+  });
+});
+
+describe("ownCuts: a seam's part the user took out themselves", () => {
+  const pieces: Piece[] = [
+    { start: 1, end: 2.5, kind: "silence" },
+    { start: 2.5, end: 3.2, kind: "user" },
+    { start: 3.2, end: 5, kind: "silence" },
+    { start: 8, end: 8.2, kind: "user" },
+  ];
+  it("a deleted scene between two longer pauses: only the scene", () => {
+    expect(gapKind(pieces, 1, 5)).toBe("silence");
+    expect(ownCuts(pieces, 1, 5)).toEqual([{ start: 2.5, end: 3.2 }]);
+  });
+  it("a few frames trimmed off, or only the analysis' cuts: none", () => {
+    expect(ownCuts(pieces, 8, 8.2)).toEqual([]);
+    expect(ownCuts(pieces, 1, 2.5)).toEqual([]);
   });
 });
