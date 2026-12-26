@@ -56,6 +56,10 @@ _ASIDE = {
     "de": frozenset("also ja nein ne na naja sorry okay".split()),
     "en": frozenset("well so yeah yes no sorry okay right".split()),
 }
+_SUBJECTS = {
+    "de": frozenset("ich du er sie es wir ihr das die der was wer".split()),
+    "en": frozenset("i you he she it we they this that there what".split()),
+}
 # "To", as in "a poco a poco", "von Zeit zu Zeit zu".
 _TO = {"de": "zu", "es": "a", "fr": "à", "it": "a", "pt": "a", "ca": "a",
        "ro": "la"}
@@ -112,10 +116,11 @@ def _ends_sentence(word: dict) -> bool:
     return _ends_with(word, _SENTENCE_END) and not _ends_with(word, _BROKEN_OFF)
 
 
-def _refrain(words: list[dict], i: int, language: str) -> int:
+def _refrain(words: list[dict], i: int, language: str, before: str) -> int:
     """Where "on and on and on" at `i` ends (the index after it), 0 when
     there is none: one word again and again with the same one between
-    ("and" and "to" do it with two of them)."""
+    ("and" and "to" do it with two of them). `before`: the word before it,
+    as far as it stays."""
     j = i + 2
     while (j < len(words) and words[j]["norm"] == words[j - 2]["norm"]
            and not _ends_sentence(words[j - 1])):
@@ -124,12 +129,16 @@ def _refrain(words: list[dict], i: int, language: str) -> int:
     if said < 4:
         return 0
     pair = (words[i]["norm"], words[i + 1]["norm"])
-    if _TO.get(language) in pair and not _ends_with(words[i + 1], _PAUSE):
+    if _ends_with(words[i + 1], _PAUSE) or words[i + 1].get("hesitates"):
+        # "years and, um, years and years", "das ist, das ist das Problem"
+        return j if pair[1] == before else 0
+    if _TO.get(language) in pair:
         return j
     if AND.get(language) in pair:
-        # ("und ich, und ich habe" does start again)
-        return j if said > 4 or pair[1] == AND[language] else 0
-    return j if said % 2 else 0
+        # ("und dann und dann und dann kam er" does start again)
+        return j if pair[1] in (AND[language], before) else 0
+    # "Step by step by step", but not "das ist das ist das Problem"
+    return j if said % 2 and pair[0] not in _SUBJECTS.get(language, ()) else 0
 
 
 def _starts_again(words: list[dict], i: int, n: int, j: int,
@@ -233,7 +242,8 @@ def find_stutter_cuts(
             i += 1
             continue
 
-        refrain = _refrain(words, i, language)
+        refrain = _refrain(words, i, language, words[i - 1]["norm"]
+                           if i and i - 1 not in consumed else "")
         if refrain:
             i = refrain
             continue
