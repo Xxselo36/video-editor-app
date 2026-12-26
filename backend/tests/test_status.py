@@ -570,7 +570,7 @@ def _ops_inspect():
 def test_capacity_prints_the_limits_in_force_and_the_keys(client,
                                                           monkeypatch):
     """With the task queue and the Modal analysis: the queue's own limits
-    (200 waiting, 20 at once — before, the WP1 defaults 20 / 2 printed),
+    (500 waiting, 40 at once — before, the WP1 defaults 20 / 2 printed),
     the per-user cap marked as signed-in only, and the key states."""
     monkeypatch.setenv("CLEO_ADMIN_TOKEN", "s3cret")
     monkeypatch.setenv("CLEO_TASK_QUEUE", "1")
@@ -584,8 +584,8 @@ def test_capacity_prints_the_limits_in_force_and_the_keys(client,
     provider_keys.states(wait=True)
     body = client.get("/admin/capacity", headers=ADMIN).json()
     limits = body["limits"]
-    assert limits["CLEO_MAX_QUEUE"] == 200 == body["work"]["max_queue"]
-    assert limits["CLEO_MAX_RUNNING_INGEST"] == 20
+    assert limits["CLEO_MAX_QUEUE"] == 500 == body["work"]["max_queue"]
+    assert limits["CLEO_MAX_RUNNING_INGEST"] == 40
     assert limits["CLEO_MAX_RUNNING_RENDER"] == taskq.running_limit("render")
     assert "CLEO_MAX_ANALYZE" not in limits and "CLEO_MAX_RENDER" not in limits
     assert limits["CLEO_MAX_ACTIVE_PER_USER"] == 2
@@ -594,8 +594,8 @@ def test_capacity_prints_the_limits_in_force_and_the_keys(client,
     assert body["keys"] == {"anthropic": "rejected", "groq": "missing"}
     assert "sk-ant-x" not in str(body)
     text = "\n".join(_ops_inspect().report(body))
-    assert "  CLEO_MAX_QUEUE = 200" in text
-    assert "  CLEO_MAX_RUNNING_INGEST = 20" in text
+    assert "  CLEO_MAX_QUEUE = 500" in text
+    assert "  CLEO_MAX_RUNNING_INGEST = 40" in text
     assert ("  CLEO_MAX_ACTIVE_PER_USER = 2 (signed-in only: no cap per "
             "anonymous visitor, OPERATIONS.md)") in text
     assert "== provider keys (Railway) ==" in text

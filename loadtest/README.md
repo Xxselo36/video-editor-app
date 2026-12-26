@@ -86,7 +86,7 @@ Hinweise:
 - `burst` schlägt fehl, wenn weniger als `--min-accepted` Uploads angenommen werden
   (Standard min(K, `--max-analyze` + `--max-queue`; ohne Angabe und ohne
   `CLEO_MAX_ANALYZE`/`CLEO_MAX_QUEUE` die Werte des Servers aus `/admin/queue`,
-  mit Modal 20 + 200), 0 angenommen immer FAIL),
+  mit Modal 40 + 500), 0 angenommen immer FAIL),
   und wenn die Queue langsamer als 80 % der Vorhersage abläuft
   (`--expect-video-min-per-hour` oder aus den nie wartenden Jobs des Laufs).
 - Als Service-Identität (`--identity auto`/`admin`) gibt es eine WARN-Zeile: JWT-Prüfung,

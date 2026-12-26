@@ -650,13 +650,13 @@ def test_capacity_with_the_analyses_on_modal(monkeypatch):
                         lambda kind: "modal" if kind == "ingest" else "local")
     rep = M.capacity_report()
     assert rep["work"] == {"queue": True, "ingest": "modal",
-                           "max_queue": 200, "running_ingest": 20,
+                           "max_queue": 500, "running_ingest": 40,
                            "speech": "groq"}
     assert not all(f["fits"] for f in rep["fits_now"])   # this disk alone
     ops = _ops_inspect()
     text = "\n".join(ops.report(rep))
-    assert "  analyses run on Modal (not on this disk); task queue yes: 20 at " \
-           "once, up to 200 waiting" in text
+    assert "  analyses run on Modal (not on this disk); task queue yes: 40 at " \
+           "once, up to 500 waiting" in text
     assert "  speech recognition: Groq" in text
     assert "  not limited by this disk: the analyses run on Modal" in text
     assert "REFUSED" not in text and "ROOM:" not in text
