@@ -25,7 +25,7 @@
   --ed-warn: #f5a524;
   --ed-r-control: 6px;
   --ed-r-pop: 10px;
-  --ed-r-clip: 4px;
+  --ed-r-clip: 2px;
   --ed-control: 32px;
   --ed-touch: 44px;
   --ed-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -171,32 +171,51 @@
   width: var(--ed-touch);
   padding: 0;
 }
-/* a tool in a box of its own */
-.tool,
-.mb.tool:active:not(:disabled) {
-  background: var(--ed-hover);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+/* a tool in a box of its own; on the phone the box is 36 px high, the
+   button around it keeps the 44 px a finger needs */
+.gb.tool {
+  border-radius: 8px;
+  background: var(--ed-raised);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
   color: var(--ed-text-1);
 }
-.tool {
-  border-radius: 8px;
-}
 .mb.tool {
-  transition: scale var(--ed-fast) ease-out;
+  position: relative;
+  isolation: isolate;
+  padding: 0 14px;
+  color: var(--ed-text-1);
 }
-.mb.tool:active:not(:disabled):not([aria-disabled="true"]) {
-  scale: 0.96;
+.mb.tool.ico {
+  padding: 0;
+}
+.mb.tool::before {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  z-index: -1;
+  border-radius: 8px;
+  background: var(--ed-raised);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  transition: background-color var(--ed-fast) ease-out;
+}
+.mb.tool:active:not(:disabled) {
+  background: none;
+}
+.mb.tool:active:not(:disabled):not([aria-disabled="true"])::before {
+  background: #2e2e38;
 }
 @media (hover: hover) and (pointer: fine) {
   .gb.tool:hover:not(:disabled):not([aria-disabled="true"]) {
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.24);
   }
 }
-.toolDelete {
-  margin-left: 12px;
+.tool.toolDelete {
   color: var(--ed-removed);
 }
-.gb.toolDelete:hover:not(:disabled) {
+.gb.toolDelete {
+  margin-left: 12px;
+}
+.gb.tool.toolDelete:hover:not(:disabled) {
   color: var(--ed-removed);
 }
 .primary {
@@ -1215,7 +1234,6 @@
   position: absolute;
   inset: 0;
   border-radius: var(--ed-r-clip);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
   pointer-events: none;
 }
 .clip:hover .clipRing {
@@ -1261,6 +1279,7 @@
   justify-content: center;
 }
 .handle span {
+  pointer-events: none;
   width: 3px;
   height: 23px;
   border-radius: 2px;
@@ -1281,7 +1300,7 @@
 }
 /* A join is only the gap between two clips: a mark on each made the strip
    unreadable (owner, Dec 26). Two show a line: the join under the mouse,
-   and one where the user deleted a scene ("where did it go?"). No effect
+   and, while "Scene deleted" is up, the one where that scene was. No effect
    or transform node per seam — ~100 fewer paint chunks to layerize on
    every trim move of the owner's timeline (drag-12-rest). */
 .seamLine {
@@ -1295,7 +1314,7 @@
   background: rgba(255, 255, 255, 0.45);
   pointer-events: none;
 }
-/* (as wide as the gap: after a delete the playhead stands right on it) */
+/* (wider than the playhead, which stands right on it after a delete) */
 .seam[data-own] .seamLine {
   display: block;
   left: calc(var(--sl, 16px) - 3px);
@@ -1404,9 +1423,9 @@
 .phoneCtx {
   display: flex;
   align-items: center;
-  gap: 8px;
-  height: 60px;
-  padding: 8px 12px;
+  gap: 0;
+  height: 56px;
+  padding: 6px 8px;
   flex-shrink: 0;
 }
 .phoneLegend {
@@ -1646,16 +1665,26 @@
   transform: none;
   justify-content: space-between;
   max-width: none;
-  height: var(--ed-touch);
-  padding: 0 0 0 16px;
-  font-size: 15px;
+  height: 36px;
+  margin: 0 4px;
+  padding: 0 0 0 12px;
+  border-radius: 8px;
+  font-size: 14px;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
 }
 .toastDock .toastAction {
-  height: var(--ed-touch);
-  padding: 0 16px;
+  position: relative;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 8px;
   color: var(--brand-strong);
   font-weight: 600;
+}
+/* 44 px for the finger */
+.toastDock .toastAction::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
 }
 .spot {
   position: fixed;
@@ -2234,24 +2263,25 @@
 .strip[data-touch-trim="true"] {
   overflow-x: hidden;
 }
-/* phone: a 44 px trim target that reaches only 8 px outside the clip (the
-   gap to the neighbour, which stays tappable: review 5) and up to 36 px
+/* phone: a 44 px trim target that reaches only 3 px outside the clip (the
+   hairline and 2 px: the neighbour stays tappable, review 5; with 8 px a
+   swipe that began on the neighbour trimmed this clip away) and up to 41 px
    in (--hin, set per clip: never past its middle); a tap that doesn't trim
    reaches what is below; the white bar stays on the edge */
 .phone .handle {
-  width: calc(var(--hin, 36px) + 8px);
+  width: calc(var(--hin, 41px) + 3px);
   top: -2px;
   bottom: -2px;
 }
 .phone .handle[data-testid="clip-trim-start"] {
-  left: -8px !important;
+  left: -3px !important;
   justify-content: flex-start;
-  padding-left: 6.5px;
+  padding-left: 1.5px;
 }
 .phone .handle[data-testid="clip-trim-end"] {
-  right: -8px !important;
+  right: -3px !important;
   justify-content: flex-end;
-  padding-right: 6.5px;
+  padding-right: 1.5px;
 }
 
 /* ── UX7c: phones (iOS Safari, Android Chrome) ───────────────────── */

@@ -158,7 +158,7 @@ type ToastState = {
   key: number;
   ms?: number;
   /** "Scene deleted": its Undo is the next undo step, so any other edit takes it off. */
-  deleted?: boolean;
+  deleted?: { start: number; end: number };
 } | null;
 
 export function EditorShell(props: EditorShellProps & { phone: boolean; onSheetChange: (open: boolean) => void }) {
@@ -571,18 +571,19 @@ export function EditorShell(props: EditorShellProps & { phone: boolean; onSheetC
   const del = () => {
     if (!selectedLive) return false;
     if (!canDelete(editSegs, selectedLive)) return true;
-    history.commit(editSegs.filter((x) => x.id !== selectedLive));
+    const gone = editSegs.find((x) => x.id === selectedLive)!;
+    history.commit(editSegs.filter((x) => x !== gone));
     setSelected(null);
-    noteDeleted();
+    noteDeleted(gone);
   };
   /** A scene is gone: say so, with the way back beside it. */
-  const noteDeleted = () =>
+  const noteDeleted = (gone: EditorSeg) =>
     putToast({
       msg: t("editor.deleted"),
       action: { label: t("editor.undo"), run: () => historyRef.current.undo() },
       key: ++toastSeq.current,
       ms: 8000,
-      deleted: true,
+      deleted: { start: gone.start, end: gone.end },
     });
   const stepBy = (d: number) => {
     const segId = session.mode === "proxy" ? session.playingSeg() : null;
@@ -963,6 +964,7 @@ export function EditorShell(props: EditorShellProps & { phone: boolean; onSheetC
         onSplit={split}
         onDelete={() => void del()}
         onRemoved={noteDeleted}
+        justDeleted={toast?.deleted ?? null}
         note={toastInDock ? toastEl : null}
         onTrimmed={noteReveal}
         apiRef={dockApi}

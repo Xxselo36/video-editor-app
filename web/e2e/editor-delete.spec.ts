@@ -6,7 +6,7 @@ import type { Page } from "@playwright/test";
  * The phone's timeline (owner, Dec 26): Delete was hit by mistake and the
  * scene was gone without a word, and a cross on every join made the strip
  * unreadable. Now: tools in boxes, Delete apart from them, "Scene deleted ·
- * Undo" where the tools were, a mark only where the user deleted something.
+ * Undo" where the tools were, where it was marked as long as that is up.
  */
 
 const CUTS = [1.2, 2.6, 4.1, 6, 8.2, 9.5, 12, 14.4, 16, 18.3, 20.1, 22].map(
@@ -47,7 +47,7 @@ test.describe("timeline: tools, joins and deleting @editor-v2", () => {
       expect(boxes[i].height, order[i]).toBeGreaterThanOrEqual(44);
       expect(boxes[i].width, order[i]).toBeGreaterThanOrEqual(44);
       const gap = i ? boxes[i].x - boxes[i - 1].x - boxes[i - 1].width : 8;
-      expect(gap, `gap before ${order[i]}`).toBeGreaterThanOrEqual(i === boxes.length - 1 ? 16 : 8);
+      expect(gap, `gap before ${order[i]}`).toBeGreaterThanOrEqual(i === boxes.length - 1 ? 16 : -0.01);
     }
     expect(boxes[4].x + boxes[4].width).toBeLessThanOrEqual(390);
 
@@ -93,6 +93,24 @@ test.describe("timeline: tools, joins and deleting @editor-v2", () => {
     await shot(page, "b5");
     await page.keyboard.press("ControlOrMeta+z");
     await expect(page.getByTestId("ed-toast")).toHaveCount(0);
+  });
+
+  test("the mark goes with the message; the join still brings the scene back", async ({ page, stub }) => {
+    const job = await stub.seed("review_speech", { ai_cuts: CUTS });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, job.id);
+    const n = await clips(page).count();
+    await page.getByTestId("clip-7").click();
+    await page.getByTestId("ed-delete").click();
+    const mark = page.locator("[data-testid=ed-seam][data-own]");
+    await expect(mark).toHaveCount(1);
+    const key = await mark.getAttribute("data-seam-key");
+    await expect(page.getByTestId("ed-toast")).toHaveCount(0, { timeout: 12_000 });
+    await expect(mark).toHaveCount(0);
+    await shot(page, "b6");
+    await page.locator(`[data-seam-key="${key}"]`).dispatchEvent("click");
+    await page.getByTestId("ed-seam-restore").click();
+    await expect(clips(page)).toHaveCount(n);
   });
 
   test("narrow phone and desktop: every tool on screen", async ({ page, stub }) => {

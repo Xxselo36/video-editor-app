@@ -140,8 +140,10 @@ export type TimelineDockProps = {
   onScrub?: (t: number | null, opts?: { restore?: boolean }) => void;
   onSplit: () => void;
   onDelete: () => void;
-  /** A clip trimmed away to nothing is gone (as onDelete's). */
-  onRemoved?: () => void;
+  /** This clip was trimmed away to nothing (as onDelete's). */
+  onRemoved?: (seg: EditorSeg) => void;
+  /** Source seconds of the scene just deleted: its join is marked while "Scene deleted" is up. */
+  justDeleted?: { start: number; end: number } | null;
   /** Phone: shown in the tool row's place while no clip is selected ("Scene deleted · Undo"). */
   note?: React.ReactNode;
   apiRef: RefObject<DockApi | null>;
@@ -155,11 +157,11 @@ const HOLD_SLOP_PX = 8;
  *  jitter on a handle is no trim (review 5). */
 const TRIM_SLOP_PX = { mouse: 3, touch: 6 };
 /** Phone: how far a trim handle's hit area reaches outside its clip
- *  (the 6 px gap to the neighbour + 2 px; review 5). */
-export const PHONE_HANDLE_OUT_PX = 8;
+ *  (review 5). */
+export const PHONE_HANDLE_OUT_PX = 3;
 
 /**
- * How far a seam's hit area reaches to one side (px): the 3 px of the gap
+ * How far a seam's hit area reaches to one side (px): 3 px around the line
  * plus at most 13 px into the clip there — only as far as the clip keeps
  * a 24 px body between its two seams (review 6: on the phone at fit zoom
  * a short clip was all seam, it could not be tapped or held). 16 + 16 =
@@ -219,8 +221,8 @@ const WORD_SNAP_MAX_S = 0.25;
 export const TINY_CLIP_PX = 12;
 const TINY_CLIP_PX_MOUSE = 10;
 /** How far either side of a seam's line a tap is the seam's (Restore)
- *  whatever the clips beside it (seamTapClip): a phone's finger, most of
- *  the 6 px gap (the glyph is 10 px); a mouse, the line itself. */
+ *  whatever the clips beside it (seamTapClip): a phone's finger a little
+ *  beside it; a mouse, the line itself. */
 export const SEAM_CORE_PX = 2.5;
 const SEAM_CORE_PX_MOUSE = 1;
 /** The settle after a released trim (FLIP from where things were drawn at
@@ -283,17 +285,21 @@ type SeamView = { k: number; x: number; a: number; b: number; prev: string; next
 
 type ClipLay = { seg: EditorSeg; i: number; left: number; width: number; padL: number; padR: number };
 
+/** What a clip leaves free at a join (px, each side): a hairline between two
+ *  clips. Wider, an edit of many short clips was more gap than picture. */
+const JOIN_PX = 1;
+const JOIN_PX_PHONE = 0.5;
+
 /** The strip's clips (cut seconds) and seams, end to end (mechanics.stripLayout). */
-function layOut(segs: EditorSeg[]): { clips: ClipLay[]; seamViews: SeamView[] } {
+function layOut(segs: EditorSeg[], join: number): { clips: ClipLay[]; seamViews: SeamView[] } {
   const out: ClipLay[] = [];
   const sv: SeamView[] = [];
   const lay = stripLayout(segs);
   lay.forEach(({ seg, i, left, width }, k) => {
     const prev = k > 0 ? lay[k - 1].seg : null;
     const next = lay[k + 1]?.seg ?? null;
-    const cutBefore = !!prev && Math.abs(seg.start - prev.end) > 0.02;
     const cutAfter = !!next && Math.abs(next.start - seg.end) > 0.02;
-    out.push({ seg, i, left, width, padL: prev ? (cutBefore ? 3 : 1) : 0, padR: next ? (cutAfter ? 3 : 1) : 0 });
+    out.push({ seg, i, left, width, padL: prev ? join : 0, padR: next ? join : 0 });
     // a ≥ b: a reordered pair (no footage removed between them)
     if (next && cutAfter) sv.push({ k: sv.length, x: left + width, a: seg.end, b: next.start, prev: seg.id, next: next.id });
   });
@@ -325,8 +331,8 @@ type ElCtx = {
   shift: number;
   /** Drawn width of every clip (px): how far a seam's hit area may reach into it. */
   clipPx: Map<string, number>;
-  /** The seams (`a|b`) where the user took out footage themselves. */
-  own: Set<string>;
+  /** Where a scene was just deleted (source s). */
+  gone: { start: number; end: number } | null;
   t: ReturnType<typeof useT>;
   dec: string;
   stable: {
@@ -401,7 +407,7 @@ function seamElement(v: SeamView, kind: PieceKind | null, x: ElCtx) {
       // key handed it to the next seam)
       key={`${v.prev}>${v.next}`}
       kind={kind}
-      own={x.own.has(`${v.a}|${v.b}`)}
+      own={!!x.gone && v.a <= x.gone.start + 0.02 && v.b >= x.gone.end - 0.02}
       x={at}
       // the hit area reaches into a clip only as far as it leaves that
       // clip a body to tap and hold (review 6)
@@ -1119,7 +1125,8 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
             added = p.history.commit(next);
             if (added && !next.some((x) => x.id === d.id)) {
               p.setSelected(null);
-              p.onRemoved?.();
+              const gone = d.startSegs.find((x) => x.id === d.id);
+              if (gone) p.onRemoved?.(gone);
             }
             // taken in, in the same render: done — an undo back to the very
             // clip list the release started from must not bring it back
@@ -1670,7 +1677,7 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
 
   // each tool in a box of its own: where one ends and the next begins
   const btn = `${p.phone ? s.mb : s.gb} ${s.tool}`;
-  const icon = p.phone ? 18 : 16;
+  const icon = 16;
   const tools = selSeg ? (
     <>
       <button
@@ -1735,13 +1742,14 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
   const zoomRange = Math.log(Math.max(maxPps / fitPps, 1.0001));
   const zoomVal = Math.round((Math.log(effPps / fitPps) / zoomRange) * 100) || 0;
 
+  const joinPx = p.phone ? JOIN_PX_PHONE : JOIN_PX;
   // the clips end to end, a trim as it will be committed (stripLayout) ...
-  const { clips, seamViews } = useMemo(() => layOut(segs), [segs]);
+  const { clips, seamViews } = useMemo(() => layOut(segs, joinPx), [segs, joinPx]);
   // ... drawn during a trim as one element per move: everything but the
   // trimmed clip (and its seams) is made once, from the clips at the press
   // (drag-12-rest: one element per move, not 200), the clips after it in
   // the ripple's layers (moved by the ripple effect above)
-  const rest = useMemo(() => (trimming ? layOut(trimming.startSegs) : null), [trimming]);
+  const rest = useMemo(() => (trimming ? layOut(trimming.startSegs, joinPx) : null), [trimming, joinPx]);
   // Between trims the ripple's layers split after the selected clip, made
   // in the background (deferred): a trim starts on the selected clip, so
   // its press finds the clips after it in their layer and moves none to
@@ -1790,15 +1798,6 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
     }
     return m;
   }, [shown, pieces]);
-  const own = useMemo(() => {
-    const m = new Set<string>();
-    for (const key of restKinds.keys()) {
-      if (!restKinds.get(key)) continue;
-      const [a, b] = key.split("|").map(Number);
-      if (ownCuts(pieces, a, b).length) m.add(key);
-    }
-    return m;
-  }, [restKinds, pieces]);
   const seamKinds = useMemo(
     // a seam that jumps across a clip playing elsewhere (a reorder) is a
     // move, not a cut: drawn as one, no kind, no Restore (review 2/8)
@@ -1928,6 +1927,7 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
   // the trimmed clip: `rest`) ────────────────────────────────────────
   const { lo: filmLo, hi: filmHi } = filmWin;
   const selId = p.selected;
+  const gone = p.justDeleted ?? null;
   const trimId = trimming?.id ?? null;
   const restPx = useMemo(
     () => (rest ? new Map(rest.clips.map((c) => [c.seg.id, c.width * pps - c.padL - c.padR])) : new Map<string, number>()),
@@ -1956,12 +1956,12 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
       after: rippleAfter,
       shift: cullShift,
       clipPx: restPx,
-      own,
+      gone,
       t,
       dec: decStr,
       stable,
     }),
-    [pps, selId, trimId, film, clipH, filmLo, filmHi, cull, rippleAfter, cullShift, restPx, own, t, decStr, stable],
+    [pps, selId, trimId, film, clipH, filmLo, filmHi, cull, rippleAfter, cullShift, restPx, gone, t, decStr, stable],
   );
   const restClipEls = useMemo(() => (rest ? rest.clips.map((c) => clipElement(c, restCtx)) : null), [rest, restCtx]);
   const restSeamEls = useMemo(
@@ -2181,7 +2181,7 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
                 onClick={() => zoomOut(selAnchor())}
                 data-testid="timeline-zoom-out"
               >
-                <Minus size={18} strokeWidth={1.75} aria-hidden />
+                <Minus size={16} strokeWidth={1.75} aria-hidden />
               </button>
               <button
                 type="button"
@@ -2192,7 +2192,7 @@ export const TimelineDock = memo(function TimelineDock(p: TimelineDockProps) {
                 onClick={() => zoomIn(selAnchor())}
                 data-testid="timeline-zoom-in"
               >
-                <Plus size={18} strokeWidth={1.75} aria-hidden />
+                <Plus size={16} strokeWidth={1.75} aria-hidden />
               </button>
               <span className={s.flex1} />
               {deleteTool}
@@ -2271,7 +2271,7 @@ const SeamButton = memo(function SeamButton({
   onOpen,
 }: {
   kind: PieceKind;
-  /** The user deleted a scene here: the one join that is marked. */
+  /** A scene was just deleted here: the one join that is marked. */
   own: boolean;
   /** The boundary, px in the strip. */
   x: number;
@@ -2385,12 +2385,12 @@ const ClipView = memo(function ClipView({
       data-testid={`clip-${index}`}
       data-seg={seg.id}
       title={title}
-      // --hin: how far a phone trim handle reaches into the clip: 36 px (the
-      // 44 px target with the 8 px outside), never past the clip's middle —
+      // --hin: how far a phone trim handle reaches into the clip: 41 px (the
+      // 44 px target with the 3 px outside), never past the clip's middle —
       // on a short clip the end handle (on top) covered the start handle,
       // so dragging the start trimmed the end (drag-5); a tap on it that
       // doesn't trim reaches the clip below (review 5)
-      style={{ left, width, ["--hin" as string]: `${Math.max(2, Math.min(36, width / 2))}px` }}
+      style={{ left, width, ["--hin" as string]: `${Math.max(2, Math.min(41, width / 2))}px` }}
       onPointerDown={(e) => onPress(e, seg)}
       onContextMenu={(e) => e.preventDefault()}
       onClick={(e) => {
@@ -2440,7 +2440,16 @@ const ClipView = memo(function ClipView({
             className={s.handle}
             style={m === "start" ? { left: -2 } : { right: -2 }}
             data-testid={`clip-trim-${m}`}
-            onPointerDown={(e) => onTrimStart(e, seg.id, m)}
+            onPointerDown={(e) => {
+              // a finger beside the handle: the browser moves its press onto
+              // a small target nearby, and a swipe that began on the next
+              // clip trimmed this one away. The handle takes only what is on it.
+              if (e.pointerType === "touch") {
+                const r = e.currentTarget.getBoundingClientRect();
+                if (e.clientX < r.left - 0.5 || e.clientX > r.right + 0.5) return;
+              }
+              onTrimStart(e, seg.id, m);
+            }}
             onPointerMove={onTrimMove}
             onPointerUp={onTrimEnd}
             onPointerCancel={onTrimEnd}

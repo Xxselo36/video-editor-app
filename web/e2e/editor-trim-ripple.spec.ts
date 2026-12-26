@@ -513,9 +513,9 @@ test.describe("editor v2: the ripple round", TAG, () => {
     // now, grown to the right on screen, and the clip after it moved along
     expect(now.left - b0.x, "its left edge").toBeGreaterThanOrEqual(-1);
     expect(now.left - b0.x, "its left edge").toBeLessThanOrEqual(10);
-    // (3 px of the clip's end are its half of the cut's gap; the readout
+    // (1 px of the clip's end are its half of the cut's gap; the readout
     // names the edge's frame, up to half a frame off the 0.01 s grid)
-    expect(Math.abs(now.right - now.left - ((5.23 - now.edge) * pps - 3))).toBeLessThanOrEqual(pps / 60 + 1.5);
+    expect(Math.abs(now.right - now.left - ((5.23 - now.edge) * pps - 1))).toBeLessThanOrEqual(pps / 60 + 1.5);
     expect(Math.abs(now.next - now.right - gap0)).toBeLessThanOrEqual(1);
     await noOverlap(page);
     await p.up();
