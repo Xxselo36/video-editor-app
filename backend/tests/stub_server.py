@@ -138,7 +138,7 @@ Test API (only this script registers it; never part of the backend):
                                        activated_ago_s, user_id,
                                        used_seconds, removed}],
                              "spend": [{owner, usd, ago_s, stage, test,
-                                        railway}],
+                                        railway, modal: of usd}],
                              "failures": [{owner, code, kind, ours, ago_s,
                                            test}]}
                             → also {"phase2": {env, cleared, seeded}};
@@ -552,6 +552,7 @@ def _check_phase2(values: dict) -> dict[str, Any]:
         spend.append({"owner_id": None if owner is None else _account_id(owner, "spend[].owner"),
                       "usd_providers": _number(e, "usd", 0.0),
                       "usd_railway": _number(e, "railway", 0.0),
+                      "usd_modal": _number(e, "modal", 0.0),
                       "ago_s": _number(e, "ago_s", 0.0), "stage": stage,
                       "test": e.get("test") is True})
     failures = []
@@ -686,7 +687,8 @@ def _apply_phase2(plan: dict[str, Any]) -> None:
         store.record_spend({"at": now - s["ago_s"], "owner_id": s["owner_id"],
                             "job_id": None, "stage": s["stage"],
                             "usd_providers": s["usd_providers"],
-                            "usd_railway": s["usd_railway"], "test": s["test"]})
+                            "usd_railway": s["usd_railway"],
+                            "usd_modal": s["usd_modal"], "test": s["test"]})
     for f in plan["failures"]:
         job_id, at = uuid.uuid4().hex[:12], now - f["ago_s"]
         render = f["kind"] == "render"
@@ -698,6 +700,7 @@ def _apply_phase2(plan: dict[str, Any]) -> None:
             store.record_spend({"at": at, "owner_id": f["owner_id"], "job_id": job_id,
                                 "stage": "render" if render else "analyze",
                                 "usd_providers": 0.0, "usd_railway": 0.0,
+                                "usd_modal": 0.0,
                                 "test": f["test"]})
     for module in (access, guard, identity):
         module._reset_for_tests()
