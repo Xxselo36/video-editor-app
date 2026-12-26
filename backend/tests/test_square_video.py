@@ -56,13 +56,13 @@ def test_a_square_video_through_the_analysis(tmp_path, monkeypatch, side, mezz,
         {"target_aspect": "original"})
     assert res["video_size"] == [mezz, mezz]
     assert pipeline._video_size(res["normalized_path"]) == (mezz, mezz)
-    proxy = str(job / pipeline.PROXY_NAME)
-    assert pipeline._video_size(proxy) == (720, 720)
-    # a preview, and one without a proxy (its encode failed): from the mezz
+    for small in (job / pipeline.PROXY_NAME, res["preview_path"]):
+        assert pipeline._video_size(str(small)) == (720, 720)
+    # ... and without a proxy (its encode failed): cut from the mezz
     again = tmp_path / "again.mp4"
-    for source in (proxy, res["normalized_path"]):
-        pipeline._ffmpeg_cuts_preview(source, res["segments"], str(again))
-        assert pipeline._video_size(str(again)) == (720, 720)
+    pipeline._ffmpeg_cuts_preview(res["normalized_path"], res["segments"],
+                                  str(again))
+    assert pipeline._video_size(str(again)) == (720, 720)
     made = SimpleNamespace(video_size=res["video_size"])
     assert exports.export_qualities(made) == ["720", "1080"]
 

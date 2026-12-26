@@ -617,8 +617,8 @@ def test_on_normalized_runs_once_before_analysis(tmp_path, fake_analysis,
     res = pipeline.analyze_only(str(src), str(job), {}, on_normalized=on_normalized)
     assert events == ["normalized"]
     assert res["normalized_path"] == str(job / "normalized.mp4")
-    assert Path(res["poster_path"]).is_file()
-    assert res["preview_path"] is None      # (the proxy is played)
+    assert Path(res["preview_path"]).is_file()
+    assert int(_streams(res["preview_path"])["video"]["width"]) == 720
     assert not list(private_tmp.iterdir())
 
 
@@ -629,7 +629,7 @@ def test_on_normalized_error_does_not_fail_analysis(tmp_path, fake_analysis):
         raise OSError("r2 delete failed")
     res = pipeline.analyze_only(str(src), str(tmp_path / "job"), {},
                                 on_normalized=boom)
-    assert Path(res["poster_path"]).is_file()
+    assert Path(res["preview_path"]).is_file()
 
 
 def _mean_rgb(path) -> tuple[int, int, int]:
