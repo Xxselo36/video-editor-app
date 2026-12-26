@@ -237,7 +237,7 @@ def test_the_finished_video_works_on(client, clock, page):
     assert {k for k in was if was[k] != now[k]} == {
         "peaks", "font_subsets", "cut_ranges", "scene_events",
         "cut_suggestions", "audio_warnings", "audio_warning_codes",
-        "audio_levels", "has_doc", "has_proxy", "preview_status"}
+        "audio_levels", "has_doc", "preview_status"}
     assert set(was) == set(now)
     assert now["download_names"]["primary"] == "mein_take_cleocuts_9x16.mp4"
     assert now["social_caption_edited"] == "Mein Text"

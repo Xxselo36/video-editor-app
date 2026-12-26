@@ -1,6 +1,9 @@
 /**
  * Whether the players (the editor's, the Vorschau's) play a job's proxy
- * themselves. A module of its own: the project page's poll asks it in the
+ * themselves, jumping over what is cut, or the server's cut preview. The
+ * preview is what they play: a server says `has_proxy` only with direct
+ * playback switched on (backend/media.py proxy_playback; an iPhone halts at
+ * every jump). A module of its own: the project page's poll asks it in the
  * route's first load (features/project/jobPoll), without the player.
  */
 

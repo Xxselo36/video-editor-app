@@ -44,6 +44,33 @@ SPOKEN_LANGUAGES = (
     "su",
 )
 
+# Groq names the language it heard in English ("portuguese"): the codes of
+# the names that don't begin with theirs.
+_CODE_OF_NAME = {
+    "chinese": "zh", "german": "de", "spanish": "es", "portuguese": "pt",
+    "turkish": "tr", "polish": "pl", "dutch": "nl", "swedish": "sv",
+    "indonesian": "id", "greek": "el", "malay": "ms", "czech": "cs",
+    "croatian": "hr", "bulgarian": "bg", "lithuanian": "lt",
+    "maori": "mi", "malayalam": "ml", "welsh": "cy", "slovak": "sk",
+    "persian": "fa", "latvian": "lv", "bengali": "bn", "serbian": "sr",
+    "kannada": "kn", "estonian": "et", "macedonian": "mk", "basque": "eu",
+    "icelandic": "is", "armenian": "hy", "mongolian": "mn",
+    "bosnian": "bs", "kazakh": "kk", "albanian": "sq", "galician": "gl",
+    "marathi": "mr", "punjabi": "pa", "khmer": "km", "shona": "sn",
+    "georgian": "ka", "tajik": "tg", "sindhi": "sd", "lao": "lo",
+    "faroese": "fo", "haitian creole": "ht", "pashto": "ps",
+    "turkmen": "tk", "nynorsk": "nn", "maltese": "mt",
+    "luxembourgish": "lb", "tibetan": "bo", "tagalog": "tl",
+    "malagasy": "mg", "tatar": "tt", "hawaiian": "haw", "lingala": "ln",
+    "javanese": "jw", "cantonese": "yue",
+}
+
+
+def language_code(name: str) -> str:
+    """The code of a language Groq names (or gives the code of)."""
+    return _CODE_OF_NAME.get(name.lower(), name.lower()[:2])
+
+
 # The language the uploader picked (settings.spoken_language), for the
 # transcription of this analysis: set by backend.pipeline around
 # analyze_video (same thread), read by transcribe_via_groq_multilang.
@@ -552,18 +579,10 @@ def _transcribe_single(
     print(f"[groq] mapped {len(normalized_words)} words into "
           f"{len(segments)} segments", flush=True)
 
-    # Normalize language to ISO-639 short code. Groq sometimes returns
-    # full names ('german', 'english') which break downstream code that
-    # keys off {'de', 'en'} (e.g. filler detection).
-    LANG_MAP = {
-        "german": "de", "deutsch": "de", "de": "de",
-        "english": "en", "en": "en",
-        "spanish": "es", "es": "es",
-        "french": "fr", "fr": "fr",
-        "italian": "it", "it": "it",
-    }
+    # The code, not the name: the rules of a language (its filler words,
+    # its captions) go by it.
     raw_lang = str(data.get("language") or language or "en").lower()
-    norm_lang = LANG_MAP.get(raw_lang, raw_lang[:2])
+    norm_lang = language_code(raw_lang)
 
     print(f"[groq] language raw='{raw_lang}' → normalised='{norm_lang}'",
           flush=True)

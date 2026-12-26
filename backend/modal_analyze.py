@@ -62,10 +62,10 @@ from typing import Any, Callable
 CHANNEL = "cleocuts-analyze"
 # Analysis-relevant settings of the API box the container gets too
 # (non-secret, the API sends them per call; the keys come from the
-# Modal secret). CLEO_PROXY_VIDEO: the editor plays the proxy, so the
-# analysis makes no first preview (pipeline.first_preview_wanted) and a
-# proxy of at most 30 fps (pipeline.proxy_step). It always travels: an
-# API that doesn't send it is from before it was on by default.
+# Modal secret). CLEO_PROXY_VIDEO: with direct playback (media.
+# proxy_playback) the analysis makes no first preview (pipeline.
+# first_preview_wanted) and a proxy of at most 30 fps (pipeline.
+# proxy_step). It always travels: only the API can tell.
 FORWARD_ENV = ("CLEO_DISFLUENT_PROMPT", "CLEO_SUSTAINED_VOWEL_CUTS",
                "CLEO_GROQ_MAX_RETRY_WAIT", "CLEO_GROQ_DEBUG",
                "CLEO_CAPTION_PRESETS_LIVE", "CLEO_PROXY_VIDEO",
@@ -101,7 +101,7 @@ def forward_env() -> dict[str, str]:
     tell."""
     from backend import ears, media
     return {**{k: os.environ[k] for k in FORWARD_ENV if k in os.environ},
-            "CLEO_PROXY_VIDEO": "1" if media.proxy_playback() else "0",
+            "CLEO_PROXY_VIDEO": "direct" if media.proxy_playback() else "0",
             "CLEO_EARS": ears.engine()}
 
 

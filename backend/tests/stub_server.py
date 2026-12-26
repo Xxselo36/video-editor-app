@@ -74,11 +74,11 @@ Test API (only this script registers it; never part of the backend):
               filmstrip (false: a job from before UX7b — none until GET
                        /jobs/{id}/filmstrip makes it from the stored proxy),
               first_preview (false, review seeds: no preview/v1, as
-                       analysed with CLEO_PROXY_VIDEO=1 — preview_version
+                       analysed with CLEO_PROXY_VIDEO=direct — preview_version
                        0 until GET /preview-video or POST /jobs/{id}/preview
                        builds it),
-              proxy: "off"   has_proxy false, proxy-video 404 (as with
-                             CLEO_PROXY_VIDEO=0)
+              proxy: "off"   has_proxy false, proxy-video 404 (as without
+                             direct playback, the default)
                      "on"    has_proxy true, proxy-video plays
                      "probe" has_proxy not reported (older backend),
                              proxy-video plays
@@ -122,7 +122,7 @@ Test API (only this script registers it; never part of the backend):
                             result, default speech — grid without espeak-ng;
                             an upload's analysis makes no first preview
                             while its proxy mode is "on" / "real", as with
-                            CLEO_PROXY_VIDEO=1 — first_preview: true makes
+                            CLEO_PROXY_VIDEO=direct — first_preview: true makes
                             one anyway)
                             Phase 2 (the closed beta; phase2_config below):
                             {"reset": true (first: every phase 2 setting
@@ -138,7 +138,7 @@ Test API (only this script registers it; never part of the backend):
                                        activated_ago_s, user_id,
                                        used_seconds, removed}],
                              "spend": [{owner, usd, ago_s, stage, test,
-                                        railway}],
+                                        railway, modal: of usd}],
                              "failures": [{owner, code, kind, ours, ago_s,
                                            test}]}
                             → also {"phase2": {env, cleared, seeded}};
@@ -255,7 +255,7 @@ Run from the repo root (web: NEXT_PUBLIC_BACKEND_URL=http://localhost:8501):
       [--web-origin http://localhost:3501]   # CORS (also CLEO_ALLOWED_ORIGINS)
       [--auth]   # test auth: CLEO_AUTH_TEST=1, requests carry X-Test-User
       [--r2]     # media + uploads in R2, faked by a moto server on a free
-                 # port (CLEO_UPLOAD_MODE=multipart, CLEO_PROXY_VIDEO=1);
+                 # port (CLEO_UPLOAD_MODE=multipart, CLEO_PROXY_VIDEO=direct);
                  # CORS by the bucket's rules only, as R2 answers it
 
 Needs the backend requirements (+ moto for --r2; httpx, which comes with
@@ -391,7 +391,7 @@ def _prepare_env(args: argparse.Namespace, tmp: Path) -> None:
         # Empty, not unset: load_dotenv must not fill it from a local .env.
         "SENTRY_DSN": "",
         # The real proxy route answers; the stub decides per job (seed option `proxy`).
-        "CLEO_PROXY_VIDEO": "1",
+        "CLEO_PROXY_VIDEO": "direct",
     })
     os.environ.setdefault("CLEO_ALLOWED_ORIGINS", ",".join(sorted(origins)))
     # The e2e suites are written against the caption opt-in (UT4/UT5): the
@@ -552,6 +552,7 @@ def _check_phase2(values: dict) -> dict[str, Any]:
         spend.append({"owner_id": None if owner is None else _account_id(owner, "spend[].owner"),
                       "usd_providers": _number(e, "usd", 0.0),
                       "usd_railway": _number(e, "railway", 0.0),
+                      "usd_modal": _number(e, "modal", 0.0),
                       "ago_s": _number(e, "ago_s", 0.0), "stage": stage,
                       "test": e.get("test") is True})
     failures = []
@@ -686,7 +687,8 @@ def _apply_phase2(plan: dict[str, Any]) -> None:
         store.record_spend({"at": now - s["ago_s"], "owner_id": s["owner_id"],
                             "job_id": None, "stage": s["stage"],
                             "usd_providers": s["usd_providers"],
-                            "usd_railway": s["usd_railway"], "test": s["test"]})
+                            "usd_railway": s["usd_railway"],
+                            "usd_modal": s["usd_modal"], "test": s["test"]})
     for f in plan["failures"]:
         job_id, at = uuid.uuid4().hex[:12], now - f["ago_s"]
         render = f["kind"] == "render"
@@ -698,6 +700,7 @@ def _apply_phase2(plan: dict[str, Any]) -> None:
             store.record_spend({"at": at, "owner_id": f["owner_id"], "job_id": job_id,
                                 "stage": "render" if render else "analyze",
                                 "usd_providers": 0.0, "usd_railway": 0.0,
+                                "usd_modal": 0.0,
                                 "test": f["test"]})
     for module in (access, guard, identity):
         module._reset_for_tests()
@@ -1084,7 +1087,7 @@ def main() -> None:  # noqa: C901 - one wiring function, read top to bottom
         range gets its kind (backend/cut_kinds.py, UX10) from the
         analysis log and the doc's filler words, and the cut words theirs;
         `ai_cuts` / `extra_words` / `language`: see the seed options; `first_preview`
-        False: no first preview, as analysed with CLEO_PROXY_VIDEO=1
+        False: no first preview, as analysed with CLEO_PROXY_VIDEO=direct
         (pipeline.first_preview_wanted)."""
         files = clip_files(clip, orientation)
         data = dict(clip_data(clip))

@@ -96,7 +96,7 @@ def test_an_upload_sent_again_counts_as_well(client, auth_on, bearer,
 def test_whoever_has_read_his_share_waits_and_goes_on(
         client, auth_on, bearer, monkeypatch, now, what):
     monkeypatch.setenv("CLEO_READ_MB_PER_MIN", "12")    # 3 MB at once
-    monkeypatch.setenv("CLEO_PROXY_VIDEO", "1")
+    monkeypatch.setenv("CLEO_PROXY_VIDEO", "direct")
     mine, theirs = _in_review(), _in_review("user_b")
     method, path, body = ASKED[what]
 

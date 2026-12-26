@@ -24,6 +24,7 @@ import {
 } from "@/lib/chunkedUpload";
 import { getConfig, type Limits } from "@/lib/config";
 import { CAPACITY_CODES, errorFromApi, REFUSAL_CODES, tEn } from "@/lib/errors";
+import { holdAwake } from "@/lib/keepAwake";
 import type { VideoPicture } from "@/lib/mp4Header";
 import { requestNotificationPermission } from "@/lib/notify";
 import { refusalParams, uploadLimitHit, type PickedVideo } from "@/lib/uploadLimits";
@@ -376,55 +377,25 @@ export async function uploadJob(
   };
   onProgress?.(tempId, 0, false);
 
-  // Acquire a Wake Lock so the OS doesn't put the tab to sleep
-  // mid-upload. iOS 16.4+ / Android Chrome 84+ / desktop most.
-  // Silent no-op if unsupported (older iOS, private mode). The browser
-  // drops it when the page is hidden: taken again when it is back.
-  type Lock = { release: () => Promise<void>; released?: boolean };
-  let _wakeLock: Lock | null = null;
-  let over = false;
-  // Nothing moves while it waits for the gate: no wake lock meanwhile
-  // (the screen may sleep), taken again once it opens.
-  let waitingAtGate = false;
-  const releaseWakeLock = async () => {
-    const held = _wakeLock;
-    _wakeLock = null;
-    try {
-      await held?.release();
-    } catch {
-      // ignore
-    }
-  };
-  const lock = async () => {
-    try {
-      const nav = navigator as unknown as { wakeLock?: { request: (t: string) => Promise<Lock> } };
-      if (over || waitingAtGate || !nav.wakeLock?.request || (_wakeLock && !_wakeLock.released)) return;
-      if (document.visibilityState !== "visible") return;
-      _wakeLock = await nav.wakeLock.request("screen");
-      if (over || waitingAtGate) void releaseWakeLock();
-    } catch {
-      // ignore — unsupported, permission denied, or lost focus
-    }
-  };
-  /** POST /jobs waits here until the gate opens (`ready`). The heartbeat
-   *  goes on meanwhile: no other tab takes the upload for a dead one. */
+  // The screen stays on while the bytes go up: a phone that goes to sleep
+  // stops the page (lib/keepAwake; the chooser held it from its tap on).
+  let sleep = holdAwake();
+  /** POST /jobs waits here until the gate opens (`ready`). Nothing moves
+   *  meanwhile: the screen may sleep. The heartbeat goes on: no other tab
+   *  takes the upload for a dead one. */
   const waitForGo = async () => {
     if (!ready) return;
-    waitingAtGate = true;
-    await releaseWakeLock();
+    sleep();
     await unlessAborted(ready, signal);
-    waitingAtGate = false;
-    await lock();
+    sleep = holdAwake();
   };
   // The page was hidden since POST /jobs' last try (iOS: Safari in the
   // background cuts it): a lost connection, not a server bug.
   let wasHidden = false;
   const onVisible = () => {
     if (document.visibilityState !== "visible") wasHidden = true;
-    void lock();
   };
   if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisible);
-  await lock();
 
   // These bytes are this page's until the job exists or the upload is
   // given up, also while the job waits for "Let's go" with all of them
@@ -654,9 +625,9 @@ export async function uploadJob(
       // Fetched now, i.e. after the upload attempt and the gate: the
       // token is short-lived.
       const auth = AUTH_ENABLED ? await authHeaders() : {};
-      // Cancelled while the wake lock or the token was being fetched
-      // after "Let's go" (the abort listener below isn't there yet):
-      // nothing goes out. Nothing is awaited from here to xhr.send.
+      // Cancelled right after "Let's go", or while the token was being
+      // fetched (the abort listener below isn't there yet): nothing goes
+      // out. Nothing is awaited from here to xhr.send.
       if (signal?.aborted) throw new Error("Upload aborted");
       appendJobFields(form);
       // The settings are read: the bytes go up with them from here on,
@@ -805,13 +776,11 @@ export async function uploadJob(
       onFailed(unhold, err instanceof ApiError && err.code === "file_gone");
     }
   } finally {
-    over = true;
+    sleep();
     clearInterval(beat);
     if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisible);
     if (!handed) unhold();
     liveUploads.delete(tempId);
     onEnd?.(tempId);
-    // Release wake lock when upload path exits (success OR error).
-    await releaseWakeLock();
   }
 }

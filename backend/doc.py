@@ -750,17 +750,16 @@ def apply_text_edit(words: list[dict], new_text: str,
 # ── the doc at analysis end ──────────────────────────────────────────
 
 
-def _vocal(text: str) -> bool:
-    """A filler sound (äh, ähm, uh, hm…): never captioned, never part of
-    a caption unit (src/audio.py drops them before gluing)."""
-    t = text.strip().lower().strip(".,!?;:\"'()[]…–—-")
-    if not t:
-        return False
+def _vocal(text: str, language: str | None, before: str) -> bool:
+    """A filler sound (äh, ähm, uh, hm…) of `language`, said after the
+    word `before`: never captioned, never part of a caption unit
+    (src/audio.py drops them before gluing)."""
     try:
         from src.filler_detection import _is_vocalisation
     except Exception:  # pragma: no cover - src/ is always there
         return False
-    return _is_vocalisation(t)
+    return _is_vocalisation(text, norm_lang(language) if language else None,
+                            before)
 
 
 # Why the analysis cut a word (backend/cut_kinds.py KINDS): a word's
@@ -798,23 +797,27 @@ def _hide_silence_hallucinations(words: list[dict]) -> None:
 
 
 def words_from_transcript(raw: Iterable[dict],
-                          fillers: Iterable[dict] | None = None) -> list[dict]:
+                          fillers: Iterable[dict] | None = None,
+                          language: str | None = None) -> list[dict]:
     """Doc words (ids w0001…, SOURCE times rounded to ms, sorted by
     start) from transcription words ({word|text, start, end,
     probability?, nospeech?}).
 
-    filler + hidden: a filler sound or a hesitation mark ("...", "…") —
-    never captioned by default. A word inside a detected filler range
-    that is no filler sound (a repeat, a stutter, "like") gets
-    cut: "filler" instead (UX10): it is cut from the video, and captioned
-    again as soon as a clip covers it. nospeech: outside every speech
+    filler + hidden: a filler sound of `language` or a hesitation mark
+    ("...", "…") — never captioned by default. A word inside a detected
+    filler range that is no filler sound (a repeat, a stutter, "like")
+    gets cut: "filler" instead (UX10): it is cut from the video, and
+    captioned again as soon as a clip covers it. nospeech: outside every speech
     region (the analysis kept it for the web doc only); hidden when it
     reads like one of Whisper's silence hallucinations."""
     ranges = [(float(f["start"]), float(f["end"])) for f in (fillers or ())
               if f.get("start") is not None and f.get("end") is not None]
     out: list[dict] = []
+    before = ""
     for w in raw or ():
         text = str(w.get("text", w.get("word")) or "").strip()
+        sound = _vocal(text, language, before)
+        before = text
         try:
             s, e = float(w["start"]), float(w["end"])
         except (KeyError, TypeError, ValueError):
@@ -827,7 +830,7 @@ def words_from_transcript(raw: Iterable[dict],
         p = w.get("probability")
         if _num(p) and 0 <= p < 1:
             word["conf"] = round(float(p), 3)
-        if _vocal(text) or _HESITATION.match(text):
+        if sound or _HESITATION.match(text):
             word["filler"] = True
             word["hidden"] = True
         elif any(fs - 0.002 <= s and e <= fe + 0.002 for fs, fe in ranges):
@@ -840,7 +843,8 @@ def words_from_transcript(raw: Iterable[dict],
     return number_words(out)
 
 
-def migrate_cut_words(words: list[dict]) -> tuple[list[dict], bool]:
+def migrate_cut_words(words: list[dict], language: str | None = None
+                      ) -> tuple[list[dict], bool]:
     """Docs built before UX10 hid every word of a detected filler range
     (filler + hidden), so a restored repeat or stutter never got its
     caption back. Such a word — filler + hidden but no filler sound or
@@ -848,10 +852,13 @@ def migrate_cut_words(words: list[dict]) -> tuple[list[dict], bool]:
     unchanged words are the same objects."""
     out: list[dict] = []
     changed = False
+    text = ""
     for w in words:
+        before = text
+        text = str(w.get("text") or "").strip() if isinstance(w, dict) else ""
         if (isinstance(w, dict) and w.get("filler") and w.get("hidden")
-                and not _vocal(str(w.get("text") or ""))
-                and not _HESITATION.match(str(w.get("text") or "").strip())):
+                and not _vocal(text, language, before)
+                and not _HESITATION.match(text)):
             nw = {k: v for k, v in w.items() if k not in ("filler", "hidden")}
             nw.setdefault("cut", "filler")
             out.append(nw)
@@ -861,7 +868,8 @@ def migrate_cut_words(words: list[dict]) -> tuple[list[dict], bool]:
     return out, changed
 
 
-def words_from_units(subtitles: Iterable[dict]) -> list[dict]:
+def words_from_units(subtitles: Iterable[dict],
+                     language: str | None = None) -> list[dict]:
     """Fallback without word timings: each caption unit's tokens share
     its SOURCE time evenly (a unit that straddles a cut appears twice in
     job.subtitles and is taken once)."""
@@ -878,7 +886,7 @@ def words_from_units(subtitles: Iterable[dict]) -> list[dict]:
             d = (float(e) - float(s)) / len(toks)
             raw.append({"text": tok, "start": float(s) + k * d,
                         "end": float(s) + (k + 1) * d})
-    return words_from_transcript(raw)
+    return words_from_transcript(raw, language=language)
 
 
 def number_words(words: list[dict]) -> list[dict]:
@@ -913,7 +921,7 @@ def apply_cleanup(words: list[dict], subtitles: list[dict],
     starts = [k[0] for k in order]
     members: dict[tuple[float, float], list[int]] = {}
     for k, w in enumerate(words):
-        if _vocal(w["text"]):
+        if w.get("filler") and not _HESITATION.match(w["text"]):
             continue
         j = bisect_right(starts, w["start"] + 0.002) - 1
         if j >= 0 and w["end"] <= order[j][1] + 0.002:

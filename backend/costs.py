@@ -13,8 +13,9 @@ GET /admin/costs spend_last_24h_usd, the daily cost guard), so a job
 deleted afterwards, or while the stage ran, still counts — and, by
 account, a row of the spend ledger (store.record_spend: the job's owner
 when the stage started, the providers' USD apart from the Railway
-estimate; the per-account cost guard and the owner's dashboard read
-it).
+estimate, and what of it is Modal's; the per-account cost guard, the
+owner's dashboard and the watch on Modal's monthly limit (modal_month)
+read it).
 
 All rates are ESTIMATES in USD and can be overridden without a deploy
 via CLEO_COST_RATES='{"railway_vcpu_s": 0.0000077, ...}'. Check them
@@ -22,12 +23,15 @@ against the providers' current price pages before relying on them.
 """
 from __future__ import annotations
 
+import calendar
 import json
+import math
 import os
 import resource
 import threading
 import time
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -84,6 +88,10 @@ except ValueError:
           flush=True)
 
 _local = threading.local()
+
+# What Modal charges for: a container's time, a GPU's, and the data that
+# leaves it.
+_MODAL_USD = ("usd_modal", "usd_ears", "usd_egress")
 
 # Usage keys whose newest stage replaces the job's value instead of
 # adding to it: what the analysis that stands stored itself on Modal
@@ -215,6 +223,56 @@ def record_event(name: str) -> None:
     bucket = _current()
     if bucket is not None:
         _add(bucket, name, 1)
+
+
+# Everything runs on one account at Modal, and once its monthly limit is
+# reached Modal stops the work: no analysis and no export for anybody. Modal
+# lets a program read the usage from its Team plan on only, and the limit on
+# no plan. So we count ourselves.
+MODAL_LIMIT_USD = 42.5
+MODAL_HALF, MODAL_HIGH = 0.5, 0.8
+
+
+def modal_limit_usd() -> float:
+    """What the owner has set as the monthly limit at Modal
+    (CLEO_MODAL_LIMIT_USD, default 42.5: free credits included, as Modal
+    counts); 0 or below: no watch."""
+    try:
+        value = float(os.environ.get("CLEO_MODAL_LIMIT_USD", "").strip()
+                      or MODAL_LIMIT_USD)
+    except ValueError:
+        return MODAL_LIMIT_USD
+    return value if math.isfinite(value) else MODAL_LIMIT_USD
+
+
+def modal_month(now: float | None = None) -> dict[str, float]:
+    """{usd, limit_usd}: what this calendar month (UTC, as Modal bills) has
+    cost at Modal so far, by the spend ledger. An ESTIMATE: data that leaves
+    Modal counts from the first byte (RATES), a container's idle time and the
+    building of images don't."""
+    from backend.jobs import store
+    day = datetime.fromtimestamp(time.time() if now is None else now,
+                                 timezone.utc)
+    start = datetime(day.year, day.month, 1, tzinfo=timezone.utc)
+    return {"usd": store.modal_sum(start.timestamp()),
+            "limit_usd": modal_limit_usd()}
+
+
+def modal_warning(now: float | None = None) -> str | None:
+    """GET /status's code for it: "modal_high", or "modal_half" while more of
+    the limit is gone than of the month: half of it on the 26th is fine, and
+    an alarm that stands for days hides the next one."""
+    if modal_limit_usd() <= 0:
+        return None
+    now = time.time() if now is None else now
+    month = modal_month(now)
+    share = month["usd"] / month["limit_usd"]
+    day = datetime.fromtimestamp(now, timezone.utc)
+    passed = ((day.day - 1 + (now % 86400) / 86400)
+              / calendar.monthrange(day.year, day.month)[1])
+    return ("modal_high" if share >= MODAL_HIGH
+            else "modal_half" if share >= MODAL_HALF and share > passed
+            else None)
 
 
 def egress_usd(total_bytes: int) -> float:
@@ -378,6 +436,7 @@ def _book(job_id: str, stage: str, bucket: dict[str, float],
                 "job_id": job_id, "stage": stage,
                 "usd_providers": providers,
                 "usd_railway": bucket.get("usd_railway", 0.0),
+                "usd_modal": sum(bucket.get(k, 0.0) for k in _MODAL_USD),
                 "test": test})
         except Exception as e:
             print(f"[costs] booking the spend of {job_id} in the ledger "

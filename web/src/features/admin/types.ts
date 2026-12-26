@@ -24,6 +24,10 @@ export type Costs = {
   daily: { date: string; providers: number }[];
   /** The first booking of all; before it nothing was counted. */
   ledger_since: string | null;
+  /** Our estimate of this calendar month (UTC) at Modal and the limit there,
+   *  as far as we know it; null: not watched. (A server from before it sends
+   *  none.) */
+  modal_month?: { usd: number; limit_usd: number } | null;
 };
 
 export type Guard = {

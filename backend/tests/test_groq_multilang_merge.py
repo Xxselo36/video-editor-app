@@ -3,6 +3,8 @@ probability (Groq's don't: then one pass). A word spoken across a
 5 s bucket boundary must not come out twice when the two buckets pick
 different passes (owner report: "…ob es gleich funktioniert.
 funktioniert.")."""
+import pytest
+
 from backend import whisper_groq as wg
 
 
@@ -123,3 +125,11 @@ def test_chunks_do_not_double_the_word_across_their_edge(monkeypatch):
     res = wg._transcribe_chunked("x.wav", 302.0, None, None)
     words = [(w["word"], w["start"]) for s in res["segments"] for w in s["words"]]
     assert words == [("vorher", 298.5), ("Wort", 299.888), ("danach", 301.0)]
+
+
+@pytest.mark.parametrize("name,code", [
+    ("Portuguese", "pt"), ("dutch", "nl"), ("polish", "pl"), ("turkish", "tr"),
+    ("swedish", "sv"), ("chinese", "zh"), ("german", "de"), ("english", "en"),
+    ("russian", "ru"), ("japanese", "ja"), ("pt", "pt")])
+def test_groqs_language_name_becomes_its_code(name, code):
+    assert wg.language_code(name) == code

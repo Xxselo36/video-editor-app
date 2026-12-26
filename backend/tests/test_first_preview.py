@@ -1,13 +1,15 @@
-"""No first preview at analysis: it encodes no preview/v1 — the editor
-and the project page play the proxy and follow the edit list on it
-themselves, and nothing else reads the preview (poster and filmstrip come from the proxy; renders, bonus
-clips and the speculative render from the mezz). A player that falls
-back to the preview (the proxy didn't play on that device) gets its
-first preview built on demand: GET /jobs/{id}/preview-video waits for
-that build and serves it, so the fallback never ends on a dead player.
+"""The first cut preview. The analysis makes it (preview/v1): the editor
+and the project page play it.
 
-With CLEO_PROXY_VIDEO=0, or when the proxy encode failed, the analysis
-makes the first preview."""
+With direct playback (CLEO_PROXY_VIDEO=direct) it encodes none: they play
+the proxy and follow the edit list on it themselves, and nothing else
+reads the preview (poster and filmstrip come from the proxy; renders,
+bonus clips and the speculative render from the mezz). A player that falls
+back to the preview (the proxy didn't play on that device) gets its first
+preview built on demand: GET /jobs/{id}/preview-video waits for that build
+and serves it, so the fallback never ends on a dead player. The same for a
+project analysed with direct playback on that is opened with it off.
+When the proxy encode failed, the analysis makes the preview either way."""
 from __future__ import annotations
 
 import asyncio
@@ -51,8 +53,9 @@ def _store(res: dict, job_id: str = "0123456789ab") -> tuple[dict, list[str]]:
 # ── the analysis ─────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("flag,made", [("1", False), ("", False), ("0", True)])
-def test_proxy_playback_analysis_encodes_no_first_preview(
+@pytest.mark.parametrize("flag,made", [
+    ("direct", False), ("", True), ("0", True), ("1", True)])
+def test_direct_playback_analysis_encodes_no_first_preview(
         tmp_path, monkeypatch, fake_transcription, cut_previews, flag, made):  # noqa: F811
     monkeypatch.setenv("CLEO_PROXY_VIDEO", flag)
     job = tmp_path / "job"
@@ -88,7 +91,7 @@ def test_a_failed_proxy_keeps_the_first_preview(tmp_path, monkeypatch,
                                                 cut_previews):
     """No proxy (its encode failed): the preview is all the editor can
     play (has_proxy false), so it is made — from the normalized file."""
-    monkeypatch.setenv("CLEO_PROXY_VIDEO", "1")
+    monkeypatch.setenv("CLEO_PROXY_VIDEO", "direct")
     real = pipeline._normalize_orientation
     monkeypatch.setattr(pipeline, "_normalize_orientation",
                         lambda *a, **kw: real(*a, **{**kw, "proxy_path": None}))
@@ -105,7 +108,7 @@ def test_a_failed_proxy_keeps_the_first_preview(tmp_path, monkeypatch,
 
 def test_a_stale_preview_of_a_rerun_is_never_stored(tmp_path, monkeypatch,
                                                     fake_transcription):  # noqa: F811
-    monkeypatch.setenv("CLEO_PROXY_VIDEO", "1")
+    monkeypatch.setenv("CLEO_PROXY_VIDEO", "direct")
     job = tmp_path / "job"
     job.mkdir()
     (job / "preview.mp4").write_bytes(b"from an earlier run")
@@ -113,13 +116,17 @@ def test_a_stale_preview_of_a_rerun_is_never_stored(tmp_path, monkeypatch,
     assert res["preview_path"] is None and not (job / "preview.mp4").exists()
 
 
-def test_first_preview_wanted_without_the_proxy_or_switched_off(tmp_path, monkeypatch):
+def test_first_preview_wanted_but_with_direct_playback_and_a_proxy(tmp_path, monkeypatch):
     proxy = tmp_path / pipeline.PROXY_NAME
-    monkeypatch.delenv("CLEO_PROXY_VIDEO", raising=False)
+    monkeypatch.setenv("CLEO_PROXY_VIDEO", " Direct ")
     assert pipeline.first_preview_wanted(str(proxy)) is True      # no proxy
     proxy.write_bytes(b"p")
     assert pipeline.first_preview_wanted(str(proxy)) is False
-    monkeypatch.setenv("CLEO_PROXY_VIDEO", " 0 ")
+    # Off by itself; "1" is what switched it on before Dec 2026.
+    for off in ("0", "1", ""):
+        monkeypatch.setenv("CLEO_PROXY_VIDEO", off)
+        assert pipeline.first_preview_wanted(str(proxy)) is True
+    monkeypatch.delenv("CLEO_PROXY_VIDEO")
     assert pipeline.first_preview_wanted(str(proxy)) is True
 
 
@@ -127,7 +134,7 @@ def test_first_preview_wanted_without_the_proxy_or_switched_off(tmp_path, monkey
 
 
 def _no_preview_result(output_dir, duration: float = 12.0) -> dict:
-    """analyze_only's result with CLEO_PROXY_VIDEO=1: no preview.mp4."""
+    """analyze_only's result with direct playback: no preview.mp4."""
     res = analysis_result(output_dir, duration,
                           segments=[(0.5, 4.0), (5.0, duration)])
     Path(res["preview_path"]).unlink()
@@ -160,7 +167,7 @@ def _assert_review_without_preview(client, job_id: str) -> None:
 
 
 def test_wp1_commit_without_a_first_preview(client, monkeypatch):
-    monkeypatch.setenv("CLEO_PROXY_VIDEO", "1")
+    monkeypatch.setenv("CLEO_PROXY_VIDEO", "direct")
     job = _new_job()
     monkeypatch.setattr(M, "analyze_only", lambda input_path, output_dir, settings,
                         progress_cb, **kw: _no_preview_result(output_dir))
@@ -181,7 +188,7 @@ def test_wp1_commit_with_the_first_preview_is_unchanged(client, monkeypatch):
 @pytest.mark.no_task_leader
 def test_worker_commit_without_a_first_preview(client, monkeypatch):
     monkeypatch.setenv("CLEO_TASK_QUEUE", "1")
-    monkeypatch.setenv("CLEO_PROXY_VIDEO", "1")
+    monkeypatch.setenv("CLEO_PROXY_VIDEO", "direct")
     job = _new_job()
     ts = jobs.task_store()
     tid, _ = ts.enqueue(job.id, "ingest", {"v": taskq.WORKER_PROTOCOL, "job_id": job.id,
@@ -227,8 +234,8 @@ def first_builds(monkeypatch):
 
 
 def _proxy_job_without_preview(monkeypatch, fps=30.0, proxy_fps=None):
-    """A job as analysed with proxy playback: proxy, no preview."""
-    monkeypatch.delenv("CLEO_PROXY_VIDEO", raising=False)
+    """A job as analysed with direct playback: proxy, no preview."""
+    monkeypatch.setenv("CLEO_PROXY_VIDEO", "direct")
     job = store.create(None, {})
     p = media.job_prefix(job.id)
     store.update(job.id, status="awaiting_review", media_store=media.backend(),
@@ -489,7 +496,7 @@ def test_a_legacy_preview_keeps_the_segments_it_was_built_from(client, monkeypat
     """A job from before preview_segments existed (a preview, no
     segments named for it): its preview was built from the segments a
     first save replaces, so those are kept for it, as before."""
-    monkeypatch.delenv("CLEO_PROXY_VIDEO", raising=False)
+    monkeypatch.setenv("CLEO_PROXY_VIDEO", "direct")
     job = store.create(None, {})
     p = media.job_prefix(job.id)
     with tempfile.NamedTemporaryFile(suffix=".mp4") as fh:
@@ -513,9 +520,9 @@ def test_a_legacy_preview_keeps_the_segments_it_was_built_from(client, monkeypat
 
 def test_switching_proxy_playback_off_again_builds_the_first_preview(
         client, monkeypatch, first_builds):
-    """CLEO_PROXY_VIDEO=0 (a rollback): a job analysed
-    without a first preview opens in preview mode — its first request
-    gets the preview built — and its saves rebuild as they always did."""
+    """A job analysed with direct playback (Dec 25 to 26, 2026: every one),
+    so without a first preview, once it is off: it opens in preview mode —
+    its first request gets the preview built — and its saves rebuild it."""
     job = _proxy_job_without_preview(monkeypatch)
     monkeypatch.setenv("CLEO_PROXY_VIDEO", "0")
     j = client.get(f"/jobs/{job.id}").json()

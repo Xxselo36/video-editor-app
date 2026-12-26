@@ -134,6 +134,18 @@ export async function chooseFile(page: Page, file: PickedFile | string) {
   await chooser.setFiles(file);
 }
 
+/**
+ * The open file chooser closes, with no word yet from it (no file, no
+ * cancel): the page has the focus back that it had lost to the chooser. Not
+ * within a second of its opening: a focus that soon is the tap's own
+ * (features/start/usePreparing onceChooserCloses).
+ */
+export async function chooserCloses(page: Page) {
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await page.waitForTimeout(1100);
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+}
+
 /** An interrupted upload's resume record (lib/uploadResume), as a reload
  *  leaves it: offered on New video after the next load. `source`: the picker
  *  its video came from; `owner`: the account that uploaded it. */

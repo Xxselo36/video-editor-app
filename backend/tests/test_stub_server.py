@@ -225,7 +225,7 @@ def test_seeds_with_a_past_under_the_storage_rule(stub):
 
 
 def test_a_review_without_a_first_preview_builds_it_on_demand(stub):
-    """first_preview false: analysed like CLEO_PROXY_VIDEO=1 does — no
+    """first_preview false: analysed like CLEO_PROXY_VIDEO=direct does — no
     preview/v1 until a player that fell back to the preview asks."""
     job = stub.json("POST", "/_test/seed/review", {"proxy": "on", "first_preview": False})
     j = stub.json("GET", f"/jobs/{job['id']}")
@@ -263,7 +263,7 @@ def test_upload_runs_the_fake_analysis(stub):
     assert len(review["preview_segments"]) == 4          # the grid clip's analysis
     internals = stub.json("GET", f"/_test/job/{job['id']}")
     assert internals["stub"]["clip"] == "grid"
-    # the editor plays the proxy: no first preview, as CLEO_PROXY_VIDEO=1
+    # the editor plays the proxy: no first preview, as CLEO_PROXY_VIDEO=direct
     # analyses (built when a player falls back)
     assert (review["has_proxy"], review["preview_version"]) == (True, 0)
     assert internals["preview_key"] is None and internals["proxy_key"]

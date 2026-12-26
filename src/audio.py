@@ -453,13 +453,13 @@ class AudioAnalyzer:
         # transcription, not these subtitles.)
         from .filler_detection import _is_vocalisation
 
-        def _is_filler(w: dict) -> bool:
-            t = (w.get("word", "") or "").strip().lower().strip(
-                ".,!?;:\"'()[]…–—-")
-            return bool(t) and _is_vocalisation(t)
+        language = self._transcription.get("language")
 
         for segment in self._transcription.get("segments", []):
-            words = [w for w in segment.get("words", []) if not _is_filler(w)]
+            words = segment.get("words", [])
+            words = [w for w, before in zip(words, [{}, *words])
+                     if not _is_vocalisation(w.get("word", ""), language,
+                                             before.get("word", ""))]
             if words:
                 i = 0
                 while i < len(words):
@@ -688,7 +688,7 @@ class AudioAnalyzer:
             self.transcribe()  # ensure transcription exists
             from .filler_detection import FillerDetector
             detector = FillerDetector(
-                language=self._transcription.get("language", "en"),
+                language=self._transcription.get("language") or "",
                 sensitivity=sensitivity
             )
             self._filler_words = detector.detect_fillers(self._transcription)

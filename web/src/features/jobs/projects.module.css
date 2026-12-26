@@ -295,6 +295,7 @@
   margin-top: 8px;
 }
 .action {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -318,6 +319,7 @@
   transform: scale(0.97);
 }
 .inline {
+  position: relative;
   display: inline-flex;
   align-items: center;
   min-height: 44px;

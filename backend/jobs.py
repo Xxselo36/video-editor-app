@@ -557,7 +557,7 @@ class Job:
     def _has_proxy(self) -> bool:
         """GET /jobs/{id}/proxy-video has something to play: the proxy
         object, or (legacy jobs) proxy.mp4 next to the normalized file.
-        Never while CLEO_PROXY_VIDEO=0 switches direct playback off."""
+        Never without direct playback (media.proxy_playback)."""
         if not media.proxy_playback():
             return False
         if self.proxy_key:
@@ -1001,7 +1001,8 @@ EVENTS_KEEP_DAYS = 90.0
 # the owner's dashboard read it, by owner and time. Next to job_events'
 # "spend" rows, which GET /admin/costs and the daily spend cap read.
 # Providers (Groq + Claude + Modal) apart from the Railway estimate,
-# which never counts towards a limit. owner_id: NULL for an anonymous
+# which never counts towards a limit; usd_modal: Modal's part of them (NULL:
+# booked before that was noted). owner_id: NULL for an anonymous
 # project and once the account was deleted, unless its approval goes on
 # counting (accounts.stand_in). Text ids (uuid4 hex): a backup or
 # the Postgres cutover copies the rows as they are (a serial would leave
@@ -1011,7 +1012,8 @@ _SPEND_DDL = (
     "CREATE TABLE IF NOT EXISTS spend ("
     "id TEXT PRIMARY KEY, at REAL NOT NULL, owner_id TEXT, job_id TEXT, "
     "stage TEXT NOT NULL, usd_providers REAL NOT NULL DEFAULT 0, "
-    "usd_railway REAL NOT NULL DEFAULT 0, test INTEGER NOT NULL DEFAULT 0)",
+    "usd_railway REAL NOT NULL DEFAULT 0, test INTEGER NOT NULL DEFAULT 0, "
+    "usd_modal REAL)",
     "CREATE INDEX IF NOT EXISTS spend_owner_at ON spend(owner_id, at)",
     "CREATE INDEX IF NOT EXISTS spend_at ON spend(at)",
 )
@@ -1027,10 +1029,10 @@ def _spend_usd(value: Any) -> float:
 
 def spend_values(row: dict[str, Any]) -> tuple:
     """A record_spend row as (id, at, owner_id, job_id, stage,
-    usd_providers, usd_railway, test): a new uuid4 hex id, now and $0
-    where it has none; USD that is not a finite number above 0 as 0 (a
-    bookkeeping slip must not fail the booking). A row without a stage
-    is refused (ValueError)."""
+    usd_providers, usd_railway, test, usd_modal): a new uuid4 hex id, now
+    and $0 where it has none (usd_modal: None); USD that is not a finite
+    number above 0 as 0 (a bookkeeping slip must not fail the booking). A
+    row without a stage is refused (ValueError)."""
     stage = str(row.get("stage") or "").strip()
     if not stage:
         raise ValueError("a spend row needs a stage")
@@ -1043,7 +1045,9 @@ def spend_values(row: dict[str, Any]) -> tuple:
     return (str(row.get("id") or uuid.uuid4().hex), at,
             row.get("owner_id") or None, row.get("job_id") or None, stage,
             _spend_usd(row.get("usd_providers")),
-            _spend_usd(row.get("usd_railway")), bool(row.get("test")))
+            _spend_usd(row.get("usd_railway")), bool(row.get("test")),
+            None if row.get("usd_modal") is None
+            else _spend_usd(row["usd_modal"]))
 
 
 def spend_row(row_id: str, at: float, owner_id: str | None,
@@ -1281,6 +1285,9 @@ class JobStore:
                 self._conn.execute(ddl)
             for ddl in _SPEND_DDL:
                 self._conn.execute(ddl)
+            if not any(r[1] == "usd_modal" for r in self._conn.execute(
+                    "PRAGMA table_info(spend)")):   # a file from before it
+                self._conn.execute("ALTER TABLE spend ADD COLUMN usd_modal REAL")
             for ddl in _TASKS_DDL:
                 self._conn.execute(ddl)
             self._conn.commit()
@@ -1808,16 +1815,17 @@ class JobStore:
 
     def record_spend(self, row: dict[str, Any]) -> str:
         """Book one stage's spend: {stage, owner_id, job_id,
-        usd_providers, usd_railway, test, at, id} (see spend_values).
+        usd_providers, usd_railway, usd_modal, test, at, id} (see
+        spend_values).
         Returns the row's id."""
         values = spend_values(row)
         with self._lock:
             try:
                 self._conn.execute(
                     "INSERT INTO spend (id, at, owner_id, job_id, stage, "
-                    "usd_providers, usd_railway, test) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                    values[:7] + (int(values[7]),))
+                    "usd_providers, usd_railway, test, usd_modal) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    values[:7] + (int(values[7]), values[8]))
                 self._conn.commit()
             except BaseException:
                 self._conn.rollback()
@@ -1874,6 +1882,16 @@ class JobStore:
             sql += " AND test = 0"
         with self._lock:
             row = self._conn.execute(sql, args).fetchone()
+        return float(row[0] or 0.0)
+
+    def modal_sum(self, since: float) -> float:
+        """What Modal costs of all bookings at or after `since`, the cost
+        tests' included. Of one that doesn't say how much of it is Modal's
+        everything counts: rather too much than too little."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT SUM(COALESCE(usd_modal, usd_providers)) FROM spend "
+                "WHERE at >= ?", (float(since),)).fetchone()
         return float(row[0] or 0.0)
 
     def spend_move(self, owner_id: str, to: str | None) -> int:

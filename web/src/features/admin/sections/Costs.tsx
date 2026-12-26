@@ -1,9 +1,11 @@
 "use client";
 /**
  * Costs: what the providers (Groq, Claude, Modal) cost today, in 7 and in 30
- * days, day by day, what it went for, and how far the emergency brake is.
- * By provider isn't told: the ledger books per stage (backend/costs.py).
+ * days, day by day, what it went for, how near Modal's monthly limit and the
+ * emergency brake are. By provider isn't told, but for Modal's month: the
+ * ledger books per stage (backend/costs.py).
  */
+import type { ReactNode } from "react";
 import r from "@/features/settings/settings.module.css";
 import s from "../admin.module.css";
 import { day, ms, usd, usdHead, usdRound } from "../format";
@@ -69,13 +71,50 @@ function Stages({ stages }: { stages: Costs["by_stage_30d"] }) {
   );
 }
 
+/** How much of a limit is used: its name, the sum beside it and a bar, which
+ *  turns red from `danger` percent on. */
+function Used({ title, amount, pct, danger, children }: { title: string; amount?: string; pct?: number; danger: number; children: ReactNode }) {
+  return (
+    <>
+      <div className={s.brakeHead}>
+        <h3 className={s.brakeTitle}>{title}</h3>
+        {amount && <span className={s.brakeAmount}>{amount}</span>}
+      </div>
+      {pct !== undefined && (
+        <span className={s.meter} data-tone={pct >= danger ? "danger" : pct >= 50 ? "warn" : undefined} aria-hidden="true">
+          <i style={{ width: `${Math.min(100, pct)}%` }} />
+        </span>
+      )}
+      {children}
+    </>
+  );
+}
+
+/** Modal's monthly limit, and how near it is by our own count
+ *  (backend/costs.py modal_month; modal_warning). */
+function ModalMonth({ month }: { month: NonNullable<Costs["modal_month"]> }) {
+  const { t, lang } = useStrings();
+  return (
+    <div className={s.brake} data-testid="admin-modal-month">
+      <Used
+        title={t("modal.title")}
+        amount={t("modal.of", { amount: usd(month.usd, lang), level: usdRound(month.limit_usd, lang) })}
+        pct={(month.usd / month.limit_usd) * 100}
+        danger={80}
+      >
+        <p className={s.brakeText}>{t("modal.text")}</p>
+      </Used>
+    </div>
+  );
+}
+
 /** The emergency brake for everyone, and how near it is. */
 function Brake({ guard }: { guard: Guard }) {
   const { t, lang } = useStrings();
   const { state, usd_24h: spent, level_usd: level } = guard.breaker;
   const on = guard.mode === "on";
   const pulled = on && (state === "uploads" || state === "all");
-  const pct = level && spent !== null ? Math.min(100, (spent / level) * 100) : 0;
+  const pct = level && spent !== null ? (spent / level) * 100 : 0;
   const text = !on
     ? t("brake.idle")
     : !level
@@ -86,20 +125,16 @@ function Brake({ guard }: { guard: Guard }) {
         });
   return (
     <div className={s.brake} data-testid="admin-brake">
-      <div className={s.brakeHead}>
-        <h3 className={s.brakeTitle}>{t("brake.title")}</h3>
-        {level !== null && spent !== null && (
-          <span className={s.brakeAmount}>{t("brake.of", { amount: usd(spent, lang), level: usdRound(level, lang) })}</span>
-        )}
-      </div>
-      {level !== null && (
-        <span className={s.meter} data-tone={pct >= 100 ? "danger" : pct >= 50 ? "warn" : undefined} aria-hidden="true">
-          <i style={{ width: `${pct}%` }} />
-        </span>
-      )}
-      <p className={s.brakeText} data-pulled={pulled || undefined}>
-        {text}
-      </p>
+      <Used
+        title={t("brake.title")}
+        amount={level !== null && spent !== null ? t("brake.of", { amount: usd(spent, lang), level: usdRound(level, lang) }) : undefined}
+        pct={level !== null ? pct : undefined}
+        danger={100}
+      >
+        <p className={s.brakeText} data-pulled={pulled || undefined}>
+          {text}
+        </p>
+      </Used>
     </div>
   );
 }
@@ -146,6 +181,7 @@ export function CostsSection() {
               <CostChart daily={costs.daily} />
               <Stages stages={costs.by_stage_30d} />
               {server > 0 && <p className={s.line}>{t("costs.server", { amount: usd(server, lang) })}</p>}
+              {costs.modal_month && <ModalMonth month={costs.modal_month} />}
               {guard.data && <Brake guard={guard.data} />}
             </div>
           );

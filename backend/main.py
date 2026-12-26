@@ -3086,6 +3086,7 @@ app.add_api_route("/ready", ready, methods=["HEAD"], include_in_schema=False)
 STATUS_CODES = ("spend_high", "spend_cap", "analyses_failing",
                 "breaker_open", "backup_stale", "cleanup_failing",
                 "anthropic_key", "groq_key", "groq_low", "ears_failed",
+                "modal_half", "modal_high",
                 "access_config", "status_error")
 _STATUS_TTL_S = 60.0
 # Longer than this (a hung database): status_error.
@@ -3231,6 +3232,8 @@ def status_alerts(now: float | None = None) -> list[str]:
                    or _groq_works(now)))
     check("groq_low", lambda: _groq_low(now) and _groq_works(now))
     check("ears_failed", lambda: _ears_failed(now))
+    for code in ("modal_half", "modal_high"):
+        check(code, lambda c=code: costs.modal_warning(now) == c)
     # The access settings can't work as set (e.g. the gate on without a
     # way to read verified e-mail addresses): nobody would get in.
     check("access_config", lambda: access.config_problem() is not None)
@@ -6758,14 +6761,16 @@ def get_doc(job_id: str, request: Request,
     # UX10: a doc from before hid the words of every filler range; they
     # become cut: "filler" words (captioned once a clip plays them) — on
     # the first read, stored under the row lock while in review.
-    words, changed = edit_doc.migrate_cut_words(list(doc.get("words") or []))
+    words, changed = edit_doc.migrate_cut_words(
+        list(doc.get("words") or []), doc.get("language"))
     if changed:
         doc = {**doc, "words": words}
         if job.status == "awaiting_review":
             def _migrate(cur: Job) -> dict | None:
                 if cur.doc is None or cur.status != "awaiting_review":
                     return None
-                ws, ch = edit_doc.migrate_cut_words(list(cur.doc.get("words") or []))
+                ws, ch = edit_doc.migrate_cut_words(
+                    list(cur.doc.get("words") or []), cur.doc.get("language"))
                 return {"doc": {**cur.doc, "words": ws}} if ch else None
             store.modify(job_id, _migrate)
     return JSONResponse({"doc": doc, "rev": job.doc_rev,
@@ -7957,7 +7962,7 @@ _CAPACITY_LIMITS: dict[str, Callable[[], Any]] = {
     "CLEO_MAX_UPLOAD_GB": _max_upload_gb,
     "CLEO_MAX_MINUTES": lambda: _max_minutes(light=False),
     "CLEO_MAX_MINUTES_LIGHT": lambda: _max_minutes(light=True),
-    # With the task queue its own cap (taskq.max_queue: 200 with the
+    # With the task queue its own cap (taskq.max_queue: 500 with the
     # Modal executor), not the WP1 default.
     "CLEO_MAX_QUEUE": lambda: (taskq.max_queue() if taskq.enabled()
                                else _env_int("CLEO_MAX_QUEUE", 20)),
@@ -8287,8 +8292,9 @@ def _media(job: Job, key: str, media_type: str, not_ready: str,
 def proxy_video(job_id: str, user: User | None = Depends(media_user)):
     """The proxy: the whole normalized source at ≤ 720p and ≤ 30 fps
     (seconds = source seconds), which the editor and the project page play
-    and cut client-side. 404 proxy_not_ready without one (they then play
-    preview-video), and always while CLEO_PROXY_VIDEO=0."""
+    and cut client-side with direct playback on (media.proxy_playback).
+    404 proxy_not_ready without it, or without a proxy: they then play
+    preview-video."""
     job = get_owned_job(job_id, user, TRANSCRIPT)
     if not media.proxy_playback():
         raise HTTPException(404, "proxy_not_ready")

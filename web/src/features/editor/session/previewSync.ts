@@ -1,7 +1,7 @@
 /**
- * Preview mode (no proxy to play: the server builds a cut preview.mp4 for
- * the timeline — the way out, proxyPlays): keeping what plays in step with the
- * timeline while a rebuild runs, and across the swap to the new file.
+ * Preview mode (the server builds a cut preview.mp4 for the timeline; the
+ * other mode plays the proxy, proxyPlays): keeping what plays in step with
+ * the timeline while a rebuild runs, and across the swap to the new file.
  * Pure functions over the preview's segment list (`videoSegs`: the source
  * ranges the playing file was cut from, back to back) and the edit's
  * clips; useEditSession wires them to the <video>.

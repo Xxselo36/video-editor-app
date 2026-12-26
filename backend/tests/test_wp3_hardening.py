@@ -436,10 +436,12 @@ def test_backfill_proxy_failure_is_reported_and_remembered(
     assert second["jobs"] == 1                     # the batch moves on
 
 
-def test_a_proxy_the_backfill_makes_says_its_rate(r2, tmp_path):
-    """Of a 60 fps project it has every second frame, as the analysis'
-    (pipeline.proxy_step): the project says so, and is played directly."""
+def test_a_proxy_the_backfill_makes_says_its_rate(r2, tmp_path, monkeypatch):
+    """With direct playback, of a 60 fps project it has every second frame,
+    as the analysis' (pipeline.proxy_step): the project says so, and is
+    played directly."""
     from test_proxy_rate import clip
+    monkeypatch.setenv("CLEO_PROXY_VIDEO", "direct")
     job, jd = _legacy_job(tmp_path, proxy=False)
     clip(jd / "normalized.mp4", "60", 60)
     store.update(job.id, mezz_fps=60.0)

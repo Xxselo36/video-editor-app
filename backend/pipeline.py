@@ -3139,14 +3139,14 @@ def _analysis_doc(result: Any, subtitles: list, cleaned: dict[int, str],
     try:
         from backend import doc as edit_doc
         raw = getattr(result, "words", None)
+        language = getattr(result, "language", None)
         if raw:
             words = edit_doc.words_from_transcript(
-                raw, getattr(result, "fillers", None))
+                raw, getattr(result, "fillers", None), language)
             words = edit_doc.apply_cleanup(words, subtitles, cleaned)
         else:
-            words = edit_doc.words_from_units(subtitles)
-        return edit_doc.build_doc(words, getattr(result, "language", None),
-                                  settings, segments=segments)
+            words = edit_doc.words_from_units(subtitles, language)
+        return edit_doc.build_doc(words, language, settings, segments=segments)
     except Exception as e:
         print(f"[doc] not built: {errors.failure_summary(e)}", flush=True)
         return None

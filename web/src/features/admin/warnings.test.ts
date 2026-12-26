@@ -42,9 +42,9 @@ describe("every warning the server can send", () => {
   it("is one of these", () => {
     // (Read from backend/admin_api.py, so a new one fails here first.)
     expect(CODES).toEqual([
-      "status_error", "spend_cap", "breaker_open", "analyses_failing", "access_config", "groq_key", "backup_stale",
+      "status_error", "spend_cap", "breaker_open", "analyses_failing", "access_config", "groq_key", "modal_high", "backup_stale",
       "cleanup_failing",
-      "groq_low", "ears_failed", "spend_high", "anthropic_key", "user_at_limit", "user_near_limit", "identity_lookup_failing", "shadow_refusals", "guard_off",
+      "groq_low", "ears_failed", "modal_half", "spend_high", "anthropic_key", "user_at_limit", "user_near_limit", "identity_lookup_failing", "shadow_refusals", "guard_off",
       "contract_cases",
     ]);
   });
@@ -123,6 +123,17 @@ describe("what a warning claims", () => {
     expect(said({ code: "spend_high", level: "warn" })[0].body).toContain(de["w.spend_high.noSum"]);
     const both: Warning[] = [{ code: "spend_cap", level: "danger" }, { code: "spend_high", level: "warn" }];
     expect(shownWarnings(overview({ warnings: both, costs }), "de").map((w) => w.id)).toEqual(["spend_cap"]);
+  });
+
+  it("says how much of Modal's month is used, what happens at the limit and how to raise it", () => {
+    const costs = { today: day(1), last_24h: day(1), last_7d: day(9), last_30d: day(40), by_stage_30d: [], daily: [], ledger_since: null, modal_month: { usd: 34.2, limit_usd: 42.5 } };
+    const [high] = said({ code: "modal_high", level: "danger" }, { costs }, "en");
+    expect(high).toMatchObject({ level: "danger", title: en["w.modal_high"] });
+    expect(high.body).toMatch(/^About \$34\.20 of \$42\.50 since the 1st, by our own estimate \(rather too high than too low\)\. .*Modal stops all work.*modal\.com\/settings\/usage.*CLEO_MODAL_LIMIT_USD/);
+    const [half] = said({ code: "modal_half", level: "warn" }, { costs }).map((w) => w.body);
+    expect(half).toMatch(/^Seit dem 1\. etwa 34,20.\$ von 42,50.\$, von uns geschätzt \(eher zu hoch als zu niedrig\)\. .*stoppt Modal alles.*modal\.com\/settings\/usage.*CLEO_MODAL_LIMIT_USD/);
+    // (The costs couldn't be read: what to do is said all the same.)
+    expect(said({ code: "modal_half", level: "warn" }, {}, "en")[0].body).toMatch(/^Once it is reached/);
   });
 
   it("lists what the trial run would have refused", () => {

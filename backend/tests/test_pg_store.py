@@ -163,7 +163,9 @@ def test_pool_session_settings(pgdb):
         assert conn.execute("SHOW statement_timeout").fetchone()[0] == "15s"
         assert conn.execute("SHOW TimeZone").fetchone()[0] == "UTC"
         assert conn.prepare_threshold is None and not conn.autocommit
-    assert pg.pool_max() == 10
+    # Enough for 40 analyses, 40 exports and whoever clicks meanwhile, and
+    # two servers (a deploy) fit into the 100 Postgres allows.
+    assert pg.pool_max() == 30
 
 
 def test_portable_sql():

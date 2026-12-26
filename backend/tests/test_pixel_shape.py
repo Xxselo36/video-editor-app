@@ -147,7 +147,7 @@ def test_a_film_from_the_upload_to_its_exports(tmp_path, film,
                                 {"target_aspect": "original"})
     assert (res["source_size"], res["video_size"]) == (seen, mezz)
     for path in (res["normalized_path"], tmp_path / "job" / pipeline.PROXY_NAME,
-                 res["poster_path"]):
+                 res["preview_path"], res["poster_path"]):
         assert _is_square(path), path
     strip = res["filmstrip_meta"]
     assert strip["tileW"] / strip["tileH"] == pytest.approx(

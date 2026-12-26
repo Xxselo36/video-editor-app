@@ -1065,7 +1065,9 @@ CLEO_DB_BACKEND        = leer lassen (= Postgres, wenn DATABASE_URL gesetzt).
                          sqlite   → SQLite erzwingen (Rollback, siehe 8.3)
                          postgres → Postgres Pflicht: ohne DATABASE_URL
                                     startet das Backend nicht
-CLEO_DB_POOL_MAX       = optional, Default 10 Verbindungen pro Prozess
+CLEO_DB_POOL_MAX       = optional, Default 30 Verbindungen pro Prozess (sie
+                         öffnen sich erst bei Bedarf; Postgres erlaubt 100,
+                         und bei einem Deploy laufen kurz zwei Server)
 CLEO_DB_BOOT_WAIT_S    = optional, Default 180: so lange wartet ein Boot
                          nach dem Umzug auf ein nicht erreichbares Postgres
                          (Retry mit Backoff), bevor er abbricht (8.2)
@@ -1360,6 +1362,7 @@ sofort. Überwachung und Alarme: `OPERATIONS.md`.
 |---|---|---|
 | `CLEO_SPEND_CAP_USD_PER_DAY` | `25` | Ausgaben der letzten 24 h (Buchungen wie `/admin/costs` `spend_last_24h_usd`, ohne Kosten-Tests), ab denen neue Uploads 503 `beta_full_today` (+ `resets_at`: ab wann es wieder geht, `Retry-After: 3600`) bekommen; neue Exporte erst ab dem Doppelten; Laufendes läuft weiter. `0` = aus (OPERATIONS.md „Tagesdeckel für Ausgaben“) |
 | `CLEO_SPEND_ALERT_USD_PER_DAY` | `10` | ab hier meldet `GET /status` `spend_high`, und der GitHub-Kosten-Check nimmt dieselbe Schwelle (außer das Repo-Secret `COST_ALERT_USD_PER_DAY` nennt eine eigene). `0` = aus (der GitHub-Check prüft dann gegen 10) |
+| `CLEO_MODAL_LIMIT_USD` | `42.5` | das Monatslimit bei Modal („Workspace budget“ auf modal.com/settings/usage, Guthaben mitgezählt). Nach unserer eigenen Schätzung meldet `GET /status` ab der Hälfte `modal_half` (solange vom Limit mehr verbraucht ist als vom Monat vorbei), ab 80 % `modal_high`; das Dashboard zeigt den Stand unter Kosten. Nach jeder Änderung bei Modal hier nachtragen (OPERATIONS.md „Modals Monatslimit“). `0` = aus |
 | `CLEO_ENV` | leer | `production`: zählt als Produktion, auch wenn die Railway-Umgebung anders heißt (sonst: `RAILWAY_ENVIRONMENT_NAME=production`, setzt Railway selbst). Empfohlen, auf Railway setzen |
 
 - **`GET /status`** (öffentlich, für den externen Monitor):
@@ -1402,8 +1405,7 @@ Die Werte passen.
 **Kurz:** Dieser Code *kann* jedes Byte eines Jobs in R2 halten
 (Upload, Mezzanine `mezz.mp4`, Editor-Proxy, Vorschauen, Renders,
 Thumbnail) und Renders direkt aus R2 machen (`render_r2` auf Modal).
-**Von selbst ist nur eines an:** Der Editor spielt den Proxy
-(`CLEO_PROXY_VIDEO`, 10.1). Jeder andere Teil wird einzeln mit einer
+**Von selbst ist nichts davon an.** Jeder Teil wird einzeln mit einer
 Railway-Variable eingeschaltet — und genauso wieder aus. Solange keine
 dieser Variablen gesetzt ist, verhält sich die App für Nutzer wie vorher:
 Medien auf dem Railway-Volume, Render über den bisherigen Modal-Weg
@@ -1435,7 +1437,7 @@ am besten nachts.
 |---|---|---|---|
 | `CLEO_MEDIA_BACKEND` | `local`: neue Jobs auf dem Volume | `r2`: neue Jobs in R2 (ohne `R2_*` startet das Backend nicht: `[media] NOT STARTING`) | Variable löschen: neue Jobs wieder lokal, R2-Jobs bleiben in R2 |
 | `CLEO_MODAL_RENDER_FN` | `render_burn_concat` (bisheriger Weg) | `render_r2`: Jobs mit Medien in R2 rendern direkt aus R2 (lokale Jobs immer auf dem alten Weg). Fehlt `render_r2` auf Modal, wird automatisch der alte Weg genommen | Variable löschen |
-| `CLEO_PROXY_VIDEO` | **an**: Editor und Projektseite spielen den 720p-Proxy direkt, unser Server rechnet dafür nichts. Der Proxy hat höchstens 30 Bilder pro Sekunde | `0` = **aus**: beide spielen wieder die Vorschau, die unser Server nach jedem Schnitt neu rechnet; die Analyse macht die erste | Variable löschen: wieder an. Videos, die in der Zwischenzeit analysiert wurden und schneller als 30 Bilder pro Sekunde sind, behalten die Server-Vorschau |
+| `CLEO_PROXY_VIDEO` | **aus**: Editor und Projektseite spielen die fertig geschnittene Vorschau. Die Analyse macht die erste, nach einem Schnitt rechnet unser Server eine neue | `direct`: beide spielen den 720p-Proxy direkt und springen selbst über das Geschnittene; niemand rechnet eine Vorschau. **Auf dem iPhone hängt es dann an jedem Schnitt** (10.2, Schritt 6) | Variable löschen. Projekte ohne Vorschau bekommen eine, sobald jemand sie öffnet |
 | `CLEO_UPLOAD_MODE` | `single`: einfacher presigned PUT wie bisher; `init`, `parts`, `sign` antworten 409 `use_single_put`; Uploads höchstens 5 GB (ein PUT nach R2 nimmt nicht mehr als 5 GiB) | `multipart`: fortsetzbare Uploads bis `CLEO_MAX_UPLOAD_GB` | Variable löschen — auch Browser mitten in einem fortgesetzten Upload wechseln dann auf den einfachen PUT (und die 5-GB-Grenze) |
 | `CLEO_MEDIA_PRESIGN` | `day`: R2-Links gleich für den ganzen UTC-Tag (Browser-Cache) | `standard`: normale presigned URLs (falls R2/ein Gerät die tagesgenauen ablehnt) | Variable löschen |
 | `CLEO_TMP_ROOT` | `<CLEO_WORK_ROOT>/tmp`, also **auf dem Volume** (wie bisher) | z. B. `/tmp/cleo` (Container-Platte) — erst nach Prüfung, 10.6 | Variable löschen |
@@ -1669,28 +1671,22 @@ Log eines Renders: `[modal] render_r2 complete for job …`. Steht dort
 `render_r2 is not deployed … rendering on the volume path`, fehlt
 Schritt 3 — die Renders funktionieren trotzdem.
 
-**Schritt 6 — Editor spielt den Proxy:** nichts einzuschalten, das ist
-von selbst an. Steht auf Railway noch `CLEO_PROXY_VIDEO=1`: Es bedeutet
-dasselbe und kann weg.
-Editor und Projektseite spielen den Proxy (720p) und überspringen selbst,
-was geschnitten ist. Unser Server rechnet dafür keine Vorschau: nicht nach
-der Analyse, nicht nach einem Schnitt, nicht beim Öffnen. Der Proxy eines
-Videos mit mehr als 30 Bildern pro Sekunde hat nur jedes zweite Bild (bei
-120 jedes vierte): aus 50 werden 25, aus 60 werden 30. Der Export nimmt
-weiter jedes Bild.
-Die Server-Vorschau gibt es noch, wenn jemand sie braucht: für Projekte
-mit 50 oder 60 Bildern pro Sekunde, die vor dieser Änderung analysiert
-wurden, wenn der Proxy fehlt oder auf einem Gerät nicht spielt, für
-Tabs, in denen noch die alte Website offen ist, und auf der Projektseite
-am iPhone, wenn ein Clip lauter oder leiser gestellt ist (ein iPhone lässt
-eine Website die Lautstärke nicht ändern, nur stumm schalten; im Editor
-hört man die Änderung dort deshalb nicht).
-Test auf iPhone (Safari) und Android (Chrome): ein Video mit 30 und eines
-mit 60 Bildern pro Sekunde hochladen, im Editor schneiden, springen und
-abspielen, dann dasselbe auf der Projektseite. Geht es auf einem Gerät
-nicht: `CLEO_PROXY_VIDEO=0` setzen (dann spielen beide wieder die
-Vorschau vom Server) und ggf. `CLEO_MEDIA_PRESIGN=standard` probieren.
-Die Modal-Analyse bekommt den Wert mit jedem Aufruf von der API.
+**Schritt 6 — Editor spielt den Proxy: auslassen.** Ohne
+`CLEO_PROXY_VIDEO` spielen Editor und Projektseite die Vorschau: eine
+Datei, in der die Schnitte schon drin sind. Sie läuft auf jedem Gerät
+durch, Bild und Ton.
+Vom 25. bis 26. Dezember 2026 war es umgekehrt: Beide spielten den Proxy
+und sprangen selbst über das Geschnittene. Damit ist ein Schnitt im
+Editor sofort zu sehen, und niemand rechnet eine Vorschau. Auf dem iPhone
+blieb das Video aber an jedem Schnitt kurz hängen, und der Ton hatte dort
+Lücken. Eine `1`, die früher auf Railway stand, schaltet das nicht mehr
+ein; erst `CLEO_PROXY_VIDEO=direct` tut es. Der Proxy eines Videos mit
+mehr als 30 Bildern pro Sekunde hat dann nur jedes zweite Bild (bei 120
+jedes vierte). Die Modal-Analyse bekommt den Wert mit jedem Aufruf von
+der API.
+Wer es wieder versucht: auf einem echten iPhone ein Video mit vielen
+Schnitten ansehen, im Editor und auf der Projektseite. Es darf an keinem
+Schnitt stocken.
 
 **Schritt 7 — fortsetzbare Uploads:** Railway
 `CLEO_UPLOAD_MODE=multipart`. 48 h lang die `[upload] …`-Zeilen im Log
@@ -1721,9 +1717,9 @@ Weiterleitung; Download öffnet).
   Schalter "ohne Neustart".) Danach gilt für Uploads höchstens 5 GB,
   auch wenn `CLEO_MAX_UPLOAD_GB` mehr erlaubt (`GET /config` meldet
   dann 5 GB, `/uploads/presign` lehnt mehr mit 413 ab).
-- **Editor-Wiedergabe macht Ärger:** `CLEO_PROXY_VIDEO=0`; dann rechnet
-  unser Server nach jedem Schnitt eine Vorschau, zwei zugleich für alle
-  (`CLEO_REBUILD_WORKERS`). Bei
+- **Editor-Wiedergabe macht Ärger:** `CLEO_PROXY_VIDEO` löschen, falls es
+  auf `direct` steht. Nach einem Schnitt rechnet unser Server eine neue
+  Vorschau, zwei zugleich für alle (`CLEO_REBUILD_WORKERS`). Bei
   Problemen mit R2-Links allgemein zusätzlich `CLEO_MEDIA_PRESIGN=standard`.
 - **Renders aus R2 machen Ärger:** `CLEO_MODAL_RENDER_FN` löschen → alter
   Weg. Achtung: der alte Weg (`render_burn_concat`) macht nur **zwei
@@ -1959,7 +1955,7 @@ beim Hochladen der Ergebnisse, ≈ $0,03).
 uploads/{user}/{uuid32}{ext}   Browser-Upload (ohne Accounts: uploads/{uuid32}{ext})
 jobs/{id}/source{ext}          Quelle, die nicht über uploads/ kam (Legacy-Upload ≤ 100 MB, Backfill)
 jobs/{id}/mezz.mp4             Render-Quelle (normalisiert bzw. SmartCam; 1-s-GOP, +faststart)
-jobs/{id}/proxy.mp4            ≤ 720p- und ≤ 30-fps-Proxy der Mezzanine, gleiche Zeitachse (Editor, Projektseite)
+jobs/{id}/proxy.mp4            ≤ 720p-Proxy der Mezzanine, gleiche Zeitachse (aus ihm entstehen die Vorschauen)
 jobs/{id}/preview/v{n}.mp4     serverseitige Schnitt-Vorschau, Version n
 jobs/{id}/r{g}/primary.mp4     Render-Generation g = 1, 2, … (nie wiederverwendet)
 jobs/{id}/r{g}/{fmt}.mp4       weitere Formate (":"→"x", z. B. 16x9.mp4); gleiche Größe wie
@@ -2017,11 +2013,11 @@ Versuch eines Tasks), `backend/pg_tasks.py` / `backend/jobs.py`
 | `CLEO_TASK_QUEUE` | aus | `1`: Task-Warteschlange an (dieser Abschnitt). Löschen = zurück zu WP1 |
 | `CLEO_EXECUTOR_INGEST` | `local` (auch wenn `MODAL_TOKEN_ID` gesetzt ist) | `modal`: Analysen laufen auf Modal statt auf Railway (Phase P1, **11.5**). Braucht `CLEO_TASK_QUEUE=1`, `CLEO_MEDIA_BACKEND=r2` und `MODAL_TOKEN_ID` — sonst startet das Backend nicht (`[queue] NOT STARTING`); ohne `CLEO_TASK_QUEUE` wird es ignoriert (Log-Hinweis) |
 | `CLEO_EXECUTOR_RENDER` | `local` | `modal` gibt es für Renders nicht (sie laufen schon vom `local`-Executor aus auf Modal, `CLEO_MODAL_RENDER_FN`) — gesetzt startet das Backend nicht |
-| `CLEO_MAX_RUNNING_INGEST` | `CLEO_MAX_ANALYZE`, sonst 2; mit `CLEO_EXECUTOR_INGEST=modal`: **20** | gleichzeitige Analysen (wie bisher `CLEO_MAX_ANALYZE`; mit Modal brauchen sie hier weder Platte noch CPU) |
+| `CLEO_MAX_RUNNING_INGEST` | `CLEO_MAX_ANALYZE`, sonst 2; mit `CLEO_EXECUTOR_INGEST=modal`: **40** | gleichzeitige Analysen (wie bisher `CLEO_MAX_ANALYZE`; mit Modal brauchen sie hier weder Platte noch CPU) |
 | `CLEO_MAX_RUNNING_RENDER` | `CLEO_MAX_RENDER`, sonst **40** mit `CLEO_MODAL_RENDER_FN=render_r2` (10.1), 4 mit Modal ohne render_r2, 2 ohne Modal | gleichzeitige Exporte. Mit render_r2 liest und schreibt Modal selbst, Railway wartet nur. Exporte, deren Dateien über Railways Platte laufen (der alte Weg, render_r2 fehlt, Render auf Railway), sind immer nur zu zweit dran, die übrigen warten |
 | `CLEO_SOCIAL_WORKERS` | 16 (ohne Warteschlange 4) | so viele Post-Texte schreibt Claude gleichzeitig; ein Export wartet höchstens 75 s auf seinen und kommt sonst ohne |
-| `CLEO_MAX_QUEUE` | 20; mit `CLEO_EXECUTOR_INGEST=modal`: 200 | wartende Analysen, danach 503 `server_busy` (wie bisher) |
-| `CLEO_MAX_ACTIVE_PER_USER` | 2 | laufende Jobs pro **angemeldetem** Konto, danach 429 (wie bisher); für anonyme Besucher gilt keins (bewusst, OPERATIONS.md „Tagesdeckel für Ausgaben“) |
+| `CLEO_MAX_QUEUE` | 20; mit `CLEO_EXECUTOR_INGEST=modal`: **500** | wartende Analysen, danach 503 `server_busy` (wie bisher) |
+| `CLEO_MAX_ACTIVE_PER_USER` | 2 | laufende Jobs pro **angemeldetem** Konto, danach 429 (wie bisher). Die AGB nennen die Zahl (`backend/terms_text.py`, „Gleichzeitig“): nur zusammen mit ihnen ändern; für anonyme Besucher gilt keins (bewusst, OPERATIONS.md „Tagesdeckel für Ausgaben“) |
 | `CLEO_TASK_MAX_ATTEMPTS` | 3 | gezählte Versuche (verlorene Lease, Infrastruktur-Fehler) |
 | `CLEO_TASK_RETRY_BACKOFF_S` | `30,120,600` | Wartezeit vor Versuch 2, 3, … |
 | `CLEO_TASK_LEASE_S` / `CLEO_TASK_HEARTBEAT_S` | 180 / 30 | ohne Heartbeat so lange → Reaper holt den Task zurück |
@@ -2191,14 +2187,27 @@ und mehr als 2 Analysen laufen auf Railway nie gleichzeitig.
    10 min) — genau der Fall, der heute mit 507 abgelehnt wird.
 4. **Railway → Backend-Service → Variables:** `CLEO_EXECUTOR_INGEST` =
    `modal` → Deploy. Im Log beim Start:
-   `[queue] task queue ON (CLEO_TASK_QUEUE=1): executors ingest=modal render=local, running limits 20/40, queue cap 200`.
+   `[queue] task queue ON (CLEO_TASK_QUEUE=1): executors ingest=modal render=local, running limits 40/40, queue cap 500`.
    Pro Analyse: `[modal] analyze_r2 for job … spawned, deadline … s`.
-   `GET /admin/queue` zeigt `"executor": "modal"`, `limit` 20,
-   `max_queue` 200.
-5. Optional `CLEO_MAX_RUNNING_INGEST` (20) und `CLEO_MAX_QUEUE` (200)
+   `GET /admin/queue` zeigt `"executor": "modal"`, `limit` 40,
+   `max_queue` 500.
+5. Optional `CLEO_MAX_RUNNING_INGEST` (40) und `CLEO_MAX_QUEUE` (500)
    anpassen. Schreibt Groq das Gesprochene auf (11.6), ist meist Groq die
    echte Obergrenze: das Audio-Budget `CLEO_GROQ_ASH_BUDGET` (11.1) lässt
    Analysen sonst warten.
+6. **40 zugleich ausprobieren** (einmal, in einem ruhigen Moment; kostet
+   etwa 1 bis 4 USD, vorher auf modal.com/settings/usage nachsehen, ob so viel
+   frei ist): GitHub → Actions → „Load test (WP7)“ → Run workflow mit
+   `scenario` = `burst`, `args` =
+   `--executor modal --clips synthetic:2x60 --window 20 --render --max-usd 6`,
+   Kosten-Häkchen an. Im Log steht `ingest executor modal, 40 parallel + 500
+   queued`. Etwa eine Minute nach `uploading 60 clips` „Ops inspect“ starten:
+   unter „task queue now“ steht `ingest (modal): queued 20 …, running 40/40`
+   (ungefähr), kein Breaker ist offen. Am Ende ist der Lasttest grün: 60
+   angenommen, 60 fertig, keins doppelt, die Schlange so schnell wie
+   vorhergesagt. `/status` nennt danach weder `ears_failed` noch
+   `breaker_open`. Der Lauf löscht seine Videos selbst. Klemmt etwas:
+   `CLEO_MAX_RUNNING_INGEST=20` auf Railway, dann ist es wie vorher.
 
 **Ausschalten:** Railway → `CLEO_EXECUTOR_INGEST` löschen → Deploy.
 Neue Analysen laufen wieder auf Railway (mit Plattenprüfung, Limits 2/20

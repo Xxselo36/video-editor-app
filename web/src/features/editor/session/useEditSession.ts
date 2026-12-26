@@ -92,7 +92,7 @@ const PREVIEW_TRIES = 4;
  * the job says it has one and the proxy's frame rate is known and at most
  * 30 fps (proxyPlays); without a rate, or with a faster proxy (a job
  * analysed before fast videos got a slower one), the server's cut preview,
- * as with CLEO_PROXY_VIDEO off. has_proxy not reported: asked (GET
+ * as without direct playback (the default). has_proxy not reported: asked (GET
  * /proxy-video), the preview loading meanwhile.
  */
 export function firstMode(hasProxy: boolean | undefined, rates: Rates): PlaybackMode {

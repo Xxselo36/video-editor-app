@@ -50,6 +50,7 @@ import { plural } from "@/lib/i18n/plural";
 import { formatPct } from "@/lib/percent";
 import { useNow } from "@/lib/useNow";
 import { PRESETS, type PresetId } from "@/features/start/presets.legacy";
+import { ChooserTap } from "@/features/start/ChooserTap";
 import { handOver } from "@/features/start/handoff";
 import { PickMissedHint } from "@/features/start/PickMissedHint";
 import { usePickWatch } from "@/features/start/pickWatch";
@@ -451,7 +452,7 @@ export function ProjectRow({
   };
   useEffect(() => {
     // A chooser closed without a file (iOS: maybe it gave up).
-    const inputs = [fileRef.current, anyRef.current].filter((i): i is HTMLInputElement => i !== null);
+    const inputs = [fileRef.current, anyRef.current, anotherRef.current].filter((i): i is HTMLInputElement => i !== null);
     const onCancel = () => {
       donePreparing();
       watch.cancelled();
@@ -540,12 +541,14 @@ export function ProjectRow({
   // chosen for it (../start/handoff), and this upload goes. Another start
   // waiting there for "Let's go" comes first: one start at a time.
   const chooseAnother = () => {
-    if (otherStartWaits) onOpen("/app/new");
-    else anotherRef.current?.click();
+    if (otherStartWaits) return onOpen("/app/new");
+    if (ios) armPreparing();
+    anotherRef.current?.click();
   };
   const onAnother = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
+    donePreparing();
     if (!file) return;
     giveUp();
     handOver(file);
@@ -677,6 +680,7 @@ export function ProjectRow({
                   {t("app.start.stillNothing")}{" "}
                   <button type="button" data-testid="pick-anyway" onClick={chooseAnyway} className={s.inline}>
                     {t("app.start.pickAnyway")}
+                    <ChooserTap />
                   </button>
                 </p>
               )}
@@ -711,7 +715,10 @@ export function ProjectRow({
               <>
                 <button type="button" data-testid="job-card-another" onClick={chooseAnother} className={s.action} data-tone="tint">
                   <Icon icon={Upload} />
-                  {t("app.errors.tryAnotherVideo")}
+                  <span>
+                    {t("app.errors.tryAnotherVideo")}
+                    <ChooserTap />
+                  </span>
                 </button>
                 <input
                   ref={anotherRef}
@@ -736,7 +743,10 @@ export function ProjectRow({
                   data-resume={resumable ? resumable.pct : undefined}
                 >
                   <Icon icon={RotateCw} />
-                  {t(resumable ? "app.projects.resume" : "app.projects.retry")}
+                  <span>
+                    {t(resumable ? "app.projects.resume" : "app.projects.retry")}
+                    <ChooserTap />
+                  </span>
                 </button>
                 <input
                   ref={fileRef}

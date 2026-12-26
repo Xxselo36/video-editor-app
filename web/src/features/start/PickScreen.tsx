@@ -35,6 +35,7 @@ import type { Limits } from "@/lib/config";
 import { formatPct } from "@/lib/percent";
 import { twoLengths } from "@/lib/uploadLimits";
 import { discardResumable } from "@/lib/uploadResume";
+import { ChooserTap } from "./ChooserTap";
 import { ExampleFrames } from "./ExampleFrames";
 import { FilmTip } from "./FilmTip";
 import { useStartActions } from "./pendingStart";
@@ -68,8 +69,10 @@ function Dot() {
 export type PickStatus = {
   ios: boolean;
   /** "Video wird vorbereitet…": the chooser closed and the file hasn't
-   *  come, or it is being checked. */
+   *  come, or checking it takes a moment. */
   preparing: boolean;
+  /** … the first of the two: the device is at it. */
+  onDevice: boolean;
   /** Preparing for a while already. */
   slow: boolean;
   /** The picked file lets wait: it is still in the cloud. Another video can
@@ -166,10 +169,13 @@ export function PickScreen({ status, limits }: { status: PickStatus; limits: Lim
               // again, the other one hands over different bytes.
               onClick={resumeWithAny(ios, resume.source) ? () => chooseAny(false) : choose}
               data-testid="start-resume-choose"
-              className="inline-flex min-h-11 items-center gap-2"
+              className="relative inline-flex min-h-11 items-center gap-2"
             >
               <Icon icon={Upload} />
-              {t("app.start.resumeChoose")}
+              <span>
+                {t("app.start.resumeChoose")}
+                <ChooserTap />
+              </span>
             </Button>
             <button
               type="button"
@@ -220,6 +226,7 @@ export function PickScreen({ status, limits }: { status: PickStatus; limits: Lim
           aria-describedby={cx(limit && LIMIT_ID, two && OTHER_LIMIT_ID, TERMS_ID)}
           onClick={choose}
         />
+        <ChooserTap onTap={choose} />
         {/* The frames' room: on a phone what the card has left, so what
             the card says and the legal line stay above the tab bar. */}
         <div className={s.stills}>
@@ -282,7 +289,7 @@ export function PickScreen({ status, limits }: { status: PickStatus; limits: Lim
                     </p>
                   )
                 )}
-                {ios && (
+                {ios && status.onDevice && (
                   <p className={s.note} data-testid="start-ios-hint">
                     {t("app.start.iosHint")}
                   </p>
@@ -295,6 +302,7 @@ export function PickScreen({ status, limits }: { status: PickStatus; limits: Lim
                   {t("app.start.stillNothing")}{" "}
                   <button type="button" onClick={() => chooseAny(true)} data-testid="pick-anyway" className={s.quiet}>
                     {t("app.start.pickAnyway")}
+                    <ChooserTap />
                   </button>
                 </p>
               )}
