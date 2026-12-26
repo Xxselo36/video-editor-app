@@ -804,10 +804,10 @@ def words_from_transcript(raw: Iterable[dict],
     probability?, nospeech?}).
 
     filler + hidden: a filler sound of `language` or a hesitation mark
-    ("...", "…") — never captioned by default. A word inside a detected filler range
-    that is no filler sound (a repeat, a stutter, "like") gets
-    cut: "filler" instead (UX10): it is cut from the video, and captioned
-    again as soon as a clip covers it. nospeech: outside every speech
+    ("...", "…") — never captioned by default. A word inside a detected
+    filler range that is no filler sound (a repeat, a stutter, "like")
+    gets cut: "filler" instead (UX10): it is cut from the video, and
+    captioned again as soon as a clip covers it. nospeech: outside every speech
     region (the analysis kept it for the web doc only); hidden when it
     reads like one of Whisper's silence hallucinations."""
     ranges = [(float(f["start"]), float(f["end"])) for f in (fillers or ())
@@ -852,12 +852,13 @@ def migrate_cut_words(words: list[dict], language: str | None = None
     unchanged words are the same objects."""
     out: list[dict] = []
     changed = False
-    before = ""
+    text = ""
     for w in words:
-        after, before = before, str(w.get("text") or "") if isinstance(w, dict) else ""
+        before = text
+        text = str(w.get("text") or "").strip() if isinstance(w, dict) else ""
         if (isinstance(w, dict) and w.get("filler") and w.get("hidden")
-                and not _vocal(before, language, after)
-                and not _HESITATION.match(str(w.get("text") or "").strip())):
+                and not _vocal(text, language, before)
+                and not _HESITATION.match(text)):
             nw = {k: v for k, v in w.items() if k not in ("filler", "hidden")}
             nw.setdefault("cut", "filler")
             out.append(nw)
