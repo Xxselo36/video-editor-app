@@ -1,0 +1,17 @@
+/* No size of its own (./ChooserTap: Safari draws the touched element's box
+ * in black before its menu); the touch lands on the ::after, which covers
+ * the nearest positioned element. */
+.tap {
+  display: inline-block;
+  width: 0;
+  height: 0;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.tap::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}

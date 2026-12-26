@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/Button";
 import { cx } from "@/components/ui/cx";
 import { Icon } from "@/components/ui/Icon";
 import { useT } from "@/i18n";
+import { ChooserTap } from "./ChooserTap";
 
 export function PickMissedHint({
   variant,
@@ -55,11 +56,14 @@ export function PickMissedHint({
           type="button"
           data-testid="pick-anyway"
           onClick={onPickAnyway}
-          className="inline-flex min-h-11 touch-manipulation select-none items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold"
+          className="relative inline-flex min-h-11 touch-manipulation select-none items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold"
           style={{ background: "var(--brand-tint)", color: "var(--brand-strong)" }}
         >
           <Icon icon={RotateCw} />
-          {t("app.start.pickAnyway")}
+          <span>
+            {t("app.start.pickAnyway")}
+            <ChooserTap />
+          </span>
         </button>
         <p className="text-[11px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
           {t("app.start.pickAnywayNote")}
@@ -88,8 +92,9 @@ export function PickMissedHint({
         )}
       </div>
       <div className="mt-3 flex flex-col items-start gap-1.5 pl-[1.35rem]">
-        <Button variant="tint" size="sm" className="min-h-11" onClick={onPickAnyway} data-testid="pick-anyway">
+        <Button variant="tint" size="sm" className="relative min-h-11" onClick={onPickAnyway} data-testid="pick-anyway">
           {t("app.start.pickAnyway")}
+          <ChooserTap />
         </Button>
         <p className="text-xs leading-relaxed text-[var(--text-muted)]">{t("app.start.pickAnywayNote")}</p>
         {error && (

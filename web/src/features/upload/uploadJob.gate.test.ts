@@ -67,15 +67,24 @@ class FakeXhr {
   }
 }
 
-const wake = { requests: 0, releases: 0 };
-// The wake lock request number `hold.at` waits until `hold.release()`.
-const hold = { at: 0, release: () => {} };
+// The screen kept on (lib/keepAwake, tested there): how often it was held,
+// and let go.
+const wake = vi.hoisted(() => ({ held: 0, letGo: 0 }));
+vi.mock("@/lib/keepAwake", () => ({
+  holdAwake: () => {
+    let on = true;
+    wake.held++;
+    return () => {
+      if (on) wake.letGo++;
+      on = false;
+    };
+  },
+}));
 const onDocument = new Map<string, () => void>();
 
 beforeEach(() => {
   FakeXhr.sent = [];
-  wake.requests = wake.releases = 0;
-  hold.at = 0;
+  wake.held = wake.letGo = 0;
   onDocument.clear();
   abortResumable.mockClear();
   readVideoMeta.mockClear();
@@ -89,20 +98,6 @@ beforeEach(() => {
   vi.stubGlobal("navigator", {
     onLine: true,
     userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
-    wakeLock: {
-      request: async () => {
-        wake.requests++;
-        if (wake.requests === hold.at) await new Promise<void>((r) => (hold.release = r));
-        const held = {
-          released: false,
-          release: async () => {
-            held.released = true;
-            wake.releases++;
-          },
-        };
-        return held;
-      },
-    },
   });
 });
 afterEach(() => {
@@ -169,15 +164,15 @@ describe("the gate in uploadJob", () => {
     // The length read at the pick went along; it isn't read again.
     expect(readVideoMeta).not.toHaveBeenCalled();
     expect(uploadResumable.mock.calls[0][0]).toMatchObject({ duration: 20 });
-    // No wake lock while it waits, also when the page comes back.
-    expect(wake).toEqual({ requests: 1, releases: 1 });
+    // The screen may sleep while it waits, also when the page comes back.
+    expect(wake).toEqual({ held: 1, letGo: 1 });
     onDocument.get("visibilitychange")?.();
     await new Promise((r) => setTimeout(r, 0));
-    expect(wake.requests).toBe(1);
+    expect(wake.held).toBe(1);
 
     gate.open();
     await vi.waitFor(() => expect(FakeXhr.sent).toHaveLength(1));
-    expect(wake.requests).toBe(2);
+    expect(wake).toEqual({ held: 2, letGo: 1 });
     expect(seen.starting).toBe(1);
     const xhr = FakeXhr.sent[0];
     expect(xhr.body?.get("storage_key")).toBe("uploads/k1");
@@ -185,6 +180,7 @@ describe("the gate in uploadJob", () => {
     xhr.answer(200, '{"id":"j1"}');
     await done;
     expect(seen.created).toEqual(["j1"]);
+    expect(wake.letGo).toBe(wake.held);
   });
 
   it("R2: Cancel while it waits for the gate: no POST, the record goes, the stored upload is aborted", async () => {
@@ -198,7 +194,7 @@ describe("the gate in uploadJob", () => {
     expect(abortResumable).toHaveBeenCalledExactlyOnceWith({ file: expect.any(File) });
     expect(records.recordUploadFailed).not.toHaveBeenCalled();
     expect(seen).toMatchObject({ starting: 0, created: [], failed: 0 });
-    expect(wake.releases).toBe(wake.requests);
+    expect(wake.letGo).toBe(wake.held);
   });
 
   it("legacy upload (no R2): the bytes wait for the gate with POST /jobs", async () => {
@@ -220,19 +216,15 @@ describe("the gate in uploadJob", () => {
     expect(seen.created).toEqual(["j2"]);
   });
 
-  it("legacy upload: Cancel right after the gate opened (the wake lock being taken again): nothing goes out", async () => {
+  it("legacy upload: Cancel right after the gate opened: nothing goes out", async () => {
     uploadResumable.mockRejectedValue(new ApiError(503, "Direct upload not available", { detail: "x" }));
     const gate = createGate();
     const { done, ctl, settings, seen, records } = await run({ ready: gate.promise });
     vi.mocked(records.removeUploadRecord).mockClear();
     await vi.waitFor(() => expect(uploadResumable).toHaveBeenCalled());
     await new Promise((r) => setTimeout(r, 20));
-    // The lock taken again once the gate opens.
-    hold.at = wake.requests + 1;
     gate.open();
-    await vi.waitFor(() => expect(wake.requests).toBe(hold.at));
     ctl.abort();
-    hold.release();
     await Promise.race([done, new Promise((r) => setTimeout(r, 500))]);
     expect(FakeXhr.sent).toHaveLength(0);
     expect(settings).not.toHaveBeenCalled();
@@ -313,7 +305,7 @@ describe("the gate in uploadJob", () => {
     const { done, seen } = await run();
     await vi.waitFor(() => expect(FakeXhr.sent).toHaveLength(1));
     expect(readVideoMeta).toHaveBeenCalledTimes(1);
-    expect(wake).toEqual({ requests: 1, releases: 0 });
+    expect(wake).toEqual({ held: 1, letGo: 0 });
     FakeXhr.sent[0].answer(200, '{"id":"j3"}');
     await done;
     expect(seen.created).toEqual(["j3"]);

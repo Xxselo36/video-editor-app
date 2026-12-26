@@ -33,6 +33,7 @@ import { chargedSeconds, minimumCharge, needs } from "@/lib/minutes";
 import { formatPct } from "@/lib/percent";
 import { useIsDesktop } from "@/lib/useIsDesktop";
 import { useBarHeight } from "./barHeight";
+import { ChooserTap } from "./ChooserTap";
 import { useStartActions, useStartView } from "./pendingStart";
 import s from "./start.module.css";
 
@@ -71,7 +72,7 @@ function Failure({ tempId }: { tempId: string }) {
       <Button
         id={RETRY_ID}
         size="sm"
-        className={cx("inline-flex min-h-11 items-center gap-1.5", s.retry)}
+        className={cx("relative inline-flex min-h-11 items-center gap-1.5", s.retry)}
         onClick={
           another
             ? () => {
@@ -86,7 +87,10 @@ function Failure({ tempId }: { tempId: string }) {
         data-testid={another ? "start-another" : gone ? "start-repick" : "start-retry"}
       >
         <Icon icon={another || gone ? Upload : RotateCw} />
-        {t(another ? "app.errors.tryAnotherVideo" : gone ? "app.start.resumeChoose" : "app.projects.retry")}
+        <span>
+          {t(another ? "app.errors.tryAnotherVideo" : gone ? "app.start.resumeChoose" : "app.projects.retry")}
+          {(another || gone) && <ChooserTap />}
+        </span>
       </Button>
     </>
   );

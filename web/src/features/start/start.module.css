@@ -191,7 +191,8 @@
   outline: 2px solid var(--brand-hover);
   outline-offset: 3px;
 }
-/* The card's button, stretched over it; the face shows through. */
+/* The card's button, stretched over it; the face shows through. (An
+ * iPhone's finger touches ./ChooserTap, over it.) */
 .dropButton {
   position: absolute;
   inset: 0;
@@ -323,7 +324,7 @@
   justify-content: center;
   min-width: 200px;
 }
-.drop:has(> .dropButton:active) .pill {
+.drop:has(> .dropButton:active, > [data-chooser-tap]:active) .pill {
   transform: scale(0.97);
 }
 /* The one quiet caption under the button: the length limit ("bis 30
@@ -410,6 +411,7 @@
   pointer-events: auto;
 }
 .quiet {
+  position: relative;
   display: inline-flex;
   align-items: center;
   min-height: 44px;
@@ -1507,7 +1509,7 @@ button.orow:active:not([aria-disabled="true"]),
   .off:active:not([aria-disabled="true"]),
   .fmt button:active:not([aria-disabled="true"]),
   .resumeDiscard:active,
-  .drop:has(> .dropButton:active) .pill {
+  .drop:has(> .dropButton:active, > [data-chooser-tap]:active) .pill {
     transform: none;
   }
   /* The stack stays put (a held file only lifts the veil). */

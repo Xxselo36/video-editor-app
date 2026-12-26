@@ -10,9 +10,11 @@
  * This component owns the file inputs and the iOS pick logic:
  * - After the chooser closes, "Video wird vorbereitet…" until the file
  *   arrives (./usePreparing; iOS may download or convert it first) and
- *   while it is checked: the pick-time check (D9: not a video or an
- *   empty file, an audio file, size, length, plan and minutes) refuses
- *   here, before any byte goes up.
+ *   while checking it takes a moment: the pick-time check (D9: not a video
+ *   or an empty file, an audio file, size, length, plan and minutes)
+ *   refuses here, before any byte goes up.
+ * - From the tap that opens the chooser on, the screen stays on
+ *   (./usePreparing, lib/keepAwake): the upload after it needs that tap.
  * - On iOS the chooser offers the original formats (./videoPicker); when
  *   iOS gives up on a very large video (./pickWatch), a hint says why and
  *   "Pick anyway" opens the chooser without a format filter (iOS converts
@@ -73,6 +75,11 @@ const CANCEL_WAIT_MS = 15_000;
  *  device (iCloud, a network drive). */
 const SLOW_READ_MS = 10_000;
 
+/** The check says "Video wird vorbereitet…" only after this long: mostly it
+ *  is done by then, and the line would push the card's button up and be
+ *  gone again. */
+const CHECK_SHOWS_MS = 600;
+
 /** A message in the UI language of the moment. */
 type Wording = (t: TFn, lang: string) => string;
 
@@ -103,6 +110,7 @@ export function StartScreen() {
   // takes long (SLOW_READ_MS: it is still in the cloud).
   const [checking, setChecking] = useState(false);
   const [slowRead, setSlowRead] = useState(false);
+  const checkTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // What the pick has to say, worded at render (a language switch in the
   // header rewords it):
   // why the last "Pick anyway" file wasn't taken (not a video),
@@ -147,6 +155,7 @@ export function StartScreen() {
     }
     return () => {
       mounted.current = false;
+      clearTimeout(checkTimer.current);
     };
   }, []);
 
@@ -180,10 +189,14 @@ export function StartScreen() {
     };
   }, [screen]);
 
-  /** A new pick: what the check of the one before still finds is dropped. */
-  const nextTurn = () => {
+  const checkDone = () => {
+    clearTimeout(checkTimer.current);
     setChecking(false);
     setSlowRead(false);
+  };
+  /** A new pick: what the check of the one before still finds is dropped. */
+  const nextTurn = () => {
+    checkDone();
     return ++turn.current;
   };
 
@@ -224,7 +237,7 @@ export function StartScreen() {
       return;
     }
     busy.current = true;
-    setChecking(true);
+    checkTimer.current = setTimeout(() => setChecking(true), CHECK_SHOWS_MS);
     let slow: ReturnType<typeof setTimeout> | undefined;
     try {
       // Given up a moment ago (X): a new upload waits until that one has
@@ -298,10 +311,7 @@ export function StartScreen() {
     } finally {
       clearTimeout(slow);
       if (turn.current === mine) busy.current = false;
-      if (!over()) {
-        setChecking(false);
-        setSlowRead(false);
-      }
+      if (!over()) checkDone();
     }
   };
 
@@ -462,6 +472,7 @@ export function StartScreen() {
   const status: PickStatus = {
     ios,
     preparing: preparing || checking,
+    onDevice: preparing,
     slow,
     slowRead,
     stalled,
@@ -481,14 +492,13 @@ export function StartScreen() {
         ) : (
           <PickScreen status={status} limits={limits} />
         )}
+        {/* (display: none: ./ChooserTap) */}
         <input
           ref={inputRef}
           type="file"
           accept={accept}
           data-testid="upload-input"
-          className="sr-only"
-          tabIndex={-1}
-          aria-hidden
+          className="hidden"
           onChange={(e) => takeOriginal(e.target)}
         />
         {ios && (
@@ -496,9 +506,7 @@ export function StartScreen() {
             ref={anyRef}
             type="file"
             data-testid="upload-input-any"
-            className="sr-only"
-            tabIndex={-1}
-            aria-hidden
+            className="hidden"
             onChange={(e) => {
               const f = e.target.files?.[0] ?? null;
               // The same file again must fire change again.

@@ -17,7 +17,7 @@ import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, test } from "../support/fixtures";
 import { API } from "../support/env";
-import { chooseFile, LANG_KEY, openWithStorage, startGo, TIP_SEEN } from "../support/app";
+import { chooseFile, chooserCloses, LANG_KEY, openWithStorage, startGo, TIP_SEEN } from "../support/app";
 import { shot } from "./shot";
 
 const TAG = { tag: ["@editor-v2", "@visual", "@nightly"] };
@@ -270,7 +270,7 @@ test.describe("on an iPhone", () => {
     await snap(page, PHONE, "1-iphone");
     // The chooser closed, iOS prepares the video.
     await Promise.all([page.waitForEvent("filechooser"), page.getByTestId("upload-dropzone").click()]);
-    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await chooserCloses(page);
     await expect(page.getByTestId("start-ios-hint")).toBeVisible();
     await page.evaluate(() => window.scrollTo(0, 0));
     await snap(page, PHONE, "1-iphone-vorbereiten");

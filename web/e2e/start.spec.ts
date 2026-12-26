@@ -20,6 +20,7 @@ import { API, EDITOR_V2, WEB } from "./support/env";
 import { IOS_VIDEO_ACCEPT } from "../src/features/start/videoPicker";
 import {
   chooseFile,
+  chooserCloses,
   createdJobId,
   horizontalOverflow,
   job,
@@ -759,7 +760,7 @@ test("New video's legal line stays above a phone's tab bar while the card says s
   await openWithStorage(page, "/app/new", { "cleocuts.lang": "de" });
   // "Video wird vorbereitet…": the chooser closed, no file yet.
   await Promise.all([page.waitForEvent("filechooser"), page.getByTestId("upload-dropzone").click()]);
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await chooserCloses(page);
   await expect(page.getByTestId("start-preparing")).toBeVisible();
   await expect(page.getByTestId("start-preparing-slow")).toBeVisible();
   for (const [width, height] of [
@@ -1452,7 +1453,7 @@ test("iOS: Preparing video… between the chooser closing and the file arriving 
   await openWithStorage(page, "/app/new");
   await Promise.all([page.waitForEvent("filechooser"), page.getByTestId("upload-dropzone").click()]);
   // The chooser closed (the page gets focus back), no file yet.
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await chooserCloses(page);
   await expect(page.getByTestId("start-preparing")).toHaveText("Preparing video…");
   await expect(page.getByTestId("start-preparing-slow")).toHaveCount(0);
   // Still nothing after ~4 s: iOS is still at it, the page says so.
@@ -1474,7 +1475,7 @@ test.describe("on an iPhone", () => {
     // Not at rest: only with "Preparing video…".
     await expect(page.getByTestId("start-ios-hint")).toHaveCount(0);
     await Promise.all([page.waitForEvent("filechooser"), page.getByTestId("upload-dropzone").click()]);
-    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await chooserCloses(page);
     await expect(page.getByTestId("start-preparing")).toHaveText("Preparing video…");
     await expect(page.getByTestId("start-ios-hint")).toHaveText(
       "Long videos are prepared on your iPhone or iPad before they upload. For a 10-minute video this can take a minute or more.",
@@ -1493,6 +1494,101 @@ test.describe("on an iPhone", () => {
         await expect.poll(() => cardClear(page), { message: `card, ${width} × ${height}` }).toBeGreaterThanOrEqual(0);
       }
     }
+  });
+
+  test("its menu opens: nothing is prepared yet, and the button stays where it is @editor-v2", async ({ page }) => {
+    await openWithStorage(page, "/app/new");
+    const pill = page.getByTestId("upload-dropzone").getByText("Choose video", { exact: true });
+    // (Where it stands once the screen has come in.)
+    await pill.waitFor();
+    await page.waitForTimeout(1000);
+    const before = await pill.boundingBox();
+    // The tap brings a focus of its own (or the menu before, as it fades
+    // out: the owner's recording, Dec 2026).
+    await Promise.all([page.waitForEvent("filechooser"), page.getByTestId("upload-dropzone").click()]);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await page.waitForTimeout(400);
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await page.waitForTimeout(1200);
+    await expect(page.getByTestId("start-preparing")).toHaveCount(0);
+    expect(await pill.boundingBox()).toEqual(before);
+    // Closed beside it: the cancel, then the focus.
+    await page.getByTestId("upload-input").dispatchEvent("cancel");
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await page.waitForTimeout(1000);
+    await expect(page.getByTestId("start-preparing")).toHaveCount(0);
+    await expect(page.getByTestId("pick-missed")).toHaveCount(0);
+    expect(await pill.boundingBox()).toEqual(before);
+  });
+
+  test("the finger touches something without a box: Safari has nothing to draw black before its menu @editor-v2", async ({ page }) => {
+    await openWithStorage(page, "/app/new");
+    const touched = (at: { x: number; y: number }) =>
+      page.evaluate(({ x, y }) => {
+        const el = document.elementFromPoint(x, y)!;
+        const { width, height } = el.getBoundingClientRect();
+        return { tap: el.hasAttribute("data-chooser-tap"), link: el.closest("a")?.getAttribute("href") ?? null, width, height };
+      }, at);
+    const centre = async (of: ReturnType<Page["getByTestId"]>) => {
+      const b = (await of.boundingBox())!;
+      return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+    };
+    const card = page.getByTestId("upload-dropzone");
+    await expect(card.locator("[data-chooser-tap]")).toHaveCount(1);
+    const nothing = { tap: true, link: null, width: 0, height: 0 };
+    // On the button, on the frames, near the card's corner.
+    expect(await touched(await centre(card.getByText("Choose video", { exact: true })))).toEqual(nothing);
+    expect(await touched(await centre(page.getByTestId("start-examples")))).toEqual(nothing);
+    const box = (await card.boundingBox())!;
+    expect(await touched({ x: box.x + 20, y: box.y + 20 })).toEqual(nothing);
+    // The card's links stay links.
+    expect((await touched(await centre(page.getByTestId("upload-privacy")))).link).toBe("/privacy");
+    // The input has no box either (newer WebKit opens the menu there).
+    expect(await page.getByTestId("upload-input").boundingBox()).toBeNull();
+    // The keyboard (and VoiceOver) still has the card's button.
+    await page.locator("#start-choose").focus();
+    await Promise.all([page.waitForEvent("filechooser"), page.keyboard.press("Enter")]);
+  });
+
+  test("the screen stays on while the video uploads, though the tap was long ago @editor-v2", async ({ page, stub }) => {
+    // Safari's rule: a wake lock only within a tap (5 s), and once one was
+    // granted at any time. (navigator.userActivation doesn't tell here:
+    // page.evaluate counts as a tap.)
+    await page.addInitScript(() => {
+      const locks: { released: boolean }[] = [];
+      let authorized = false;
+      let tapped = -Infinity;
+      window.addEventListener("click", (e) => (tapped = e.isTrusted ? performance.now() : tapped), true);
+      (window as unknown as { __awake: () => boolean }).__awake = () => locks.some((l) => !l.released);
+      Object.defineProperty(navigator, "wakeLock", {
+        value: {
+          request: async () => {
+            if (!authorized && performance.now() - tapped > 5000) throw new DOMException("Permission was denied", "NotAllowedError");
+            authorized = true;
+            const lock = { released: false, release: async () => void (lock.released = true) };
+            locks.push(lock);
+            return lock;
+          },
+        },
+      });
+    });
+    const awake = () => page.evaluate(() => (window as unknown as { __awake: () => boolean }).__awake());
+    await openWithStorage(page, "/app/new");
+    expect(await awake()).toBe(false);
+    const release = await holdUpload(page);
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByTestId("upload-dropzone").click()]);
+    // iOS prepares the video: the tap is long over when it comes.
+    await expect.poll(awake).toBe(true);
+    await page.waitForTimeout(6000);
+    await chooser.setFiles({ name: "IMG_0045.MOV", mimeType: "video/quicktime", buffer: await stub.media("grid.mp4") });
+    await expect(screen(page)).toHaveAttribute("data-screen", "style");
+    // The chooser's hold is long gone, the upload has it.
+    await page.waitForTimeout(3500);
+    expect(await awake()).toBe(true);
+    // Given up: the phone may sleep again.
+    await page.getByTestId("start-cancel").click();
+    release();
+    await expect.poll(awake, { timeout: 10_000 }).toBe(false);
   });
 
   // (Playwright's chooser ignores `accept`: what iOS does with it only
@@ -1559,7 +1655,7 @@ test.describe("on an iPhone", () => {
     // back with the cancel. Nothing to say.
     await Promise.all([page.waitForEvent("filechooser"), page.getByTestId("upload-dropzone").click()]);
     await page.clock.fastForward(20_000);
-    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await chooserCloses(page);
     await page.getByTestId("upload-input").dispatchEvent("cancel");
     await page.clock.fastForward(3000);
     await expect(page.getByTestId("pick-missed")).toHaveCount(0);
@@ -1567,7 +1663,7 @@ test.describe("on an iPhone", () => {
     // up 3 s later.
     await Promise.all([page.waitForEvent("filechooser"), page.getByTestId("upload-dropzone").click()]);
     await page.clock.fastForward(4000);
-    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await chooserCloses(page);
     await expect(page.getByTestId("start-preparing")).toBeVisible();
     await page.clock.fastForward(3000);
     await page.getByTestId("upload-input").dispatchEvent("cancel");
@@ -1580,7 +1676,7 @@ test.describe("on an iPhone", () => {
     await openWithStorage(page, "/app/new");
     await Promise.all([page.waitForEvent("filechooser"), page.getByTestId("upload-dropzone").click()]);
     await page.clock.fastForward(2000);
-    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await chooserCloses(page);
     await expect(page.getByTestId("start-preparing")).toBeVisible();
     // iOS may still be preparing a normal video (43 s for a 140 MB clip
     // in the owner's test): no "didn't arrive" here.
@@ -1631,7 +1727,7 @@ test.describe("on an iPhone", () => {
     // Selected: the picker closed, iOS converts (minutes). No "didn't
     // arrive" with an active "Pick anyway" meanwhile.
     await page.clock.fastForward(2000);
-    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await chooserCloses(page);
     await expect(page.getByTestId("start-preparing")).toBeVisible();
     await expect(page.getByTestId("pick-missed")).toHaveCount(0);
     await page.clock.fastForward(5 * 60_000);

@@ -6,29 +6,39 @@
  * The page can't ask why. WebKit reports a failed export as a plain
  * `cancel` event, exactly like the user closing the picker, and on some
  * iOS versions nothing at all fires. What tells them apart is WHEN the
- * cancel comes:
+ * cancel comes, and iOS has had two ways:
  *
- *   - the Photos picker closes as soon as a video is selected (the page
- *     is "back": focus, visible again, a touch on it) and iOS prepares
- *     the video after that, which can take minutes (the owner's test C:
- *     43 s for a 140 MB clip). A cancel CANCEL_AFTER_BACK_MS or more
- *     after the page came back is iOS giving up on that video: `missed`,
- *     whatever the time the picker was open;
+ *   A. The Photos picker closes as soon as a video is selected (the page
+ *      is "back": focus, visible again, a touch on it) and iOS prepares
+ *      the video after that, which can take minutes (the owner's test C:
+ *      43 s for a 140 MB clip):
+ *   - a cancel CANCEL_AFTER_BACK_MS or more after the page came back is
+ *     iOS giving up on that video: `missed`, whatever the time the picker
+ *     was open;
  *   - a user who closes the picker gets the page back and the cancel at
  *     the same moment (in either order: a back signal within
  *     CANCEL_AFTER_BACK_MS after the cancel counts too): nothing to say,
  *     however long they browsed;
- *   - a cancel with no back signal around it: decided by the time the
- *     picker was open (GAVE_UP_CANCEL_MS);
  *   - no cancel at all (some iOS versions): STALL_MS after the page came
  *     back without a file, `stalled`. The preparing status stays (a slow
  *     export or iCloud download may still deliver) and a soft "Still
- *     nothing?" offers "Pick anyway" under it;
- *   - "Pick anyway" (`any`: the unfiltered input, iOS converts the video
- *     first, for minutes): opened from the hint, the hint goes once the
- *     picker closes (the preparing status takes its place) and comes back
- *     on a cancel; it never stalls;
- *   - a file that arrives hides everything.
+ *     nothing?" offers "Pick anyway" under it.
+ *
+ *   B. (Safari 26.4, Dec 2026.) The picker stays open while iOS prepares
+ *      the video, a ring on its tile says how far it is, and closes with
+ *      the file. No focus comes back with it, nor with a cancel:
+ *   - a cancel with no back signal around it is decided by the time the
+ *     picker was open (GAVE_UP_CANCEL_MS): somebody who only had a look
+ *     closes it sooner than iOS gives up;
+ *   - the menu before it (Photo Library, Take Video, Choose File) closes
+ *     with a touch beside it, which the page gets too, and its cancel
+ *     follows about a second later, once it has faded out: the user's
+ *     (CANCEL_AFTER_BACK_MS is longer than that).
+ *
+ * "Pick anyway" (`any`: the unfiltered input, iOS converts the video
+ * first, for minutes): opened from the hint, the hint goes once the picker
+ * closes (the preparing status takes its place) and comes back on a
+ * cancel; it never stalls. A file that arrives hides everything.
  *
  * The owner's picker test page (public/picker-test.html) logs the gap
  * between the page coming back and a cancel, to check these numbers.
@@ -36,12 +46,15 @@
 import { useEffect, useState } from "react";
 
 /** A cancel this long after the picker opened, with no back signal
- *  before it: iOS gave up. */
-export const GAVE_UP_CANCEL_MS = 10_000;
+ *  before it: iOS gave up (10 s until Dec 2026: Safari 26 sends no back
+ *  signal, and who browsed that long and closed it read that their video
+ *  didn't arrive). */
+export const GAVE_UP_CANCEL_MS = 30_000;
 /** A cancel this long after the page came back: the picker had closed
  *  with a selection and iOS gave up on it (a user's own cancel comes
- *  with the page coming back). */
-export const CANCEL_AFTER_BACK_MS = 1_500;
+ *  with the page coming back, or about a second after the touch that
+ *  closed the menu). */
+export const CANCEL_AFTER_BACK_MS = 2_500;
 /** Back without a file and without a cancel for this long: "Still
  *  nothing?" (as long as the start screen's preparing timeout). */
 export const STALL_MS = 90_000;
