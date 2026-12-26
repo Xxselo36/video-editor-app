@@ -41,6 +41,7 @@ def quiet(monkeypatch):
     """Nothing else to warn of."""
     monkeypatch.delenv("CLEO_MODAL_LIMIT_USD", raising=False)
     monkeypatch.setattr(pg_backup, "stale", lambda now=None: False)
+    monkeypatch.setitem(M._SWEEP, "failed", False)
     monkeypatch.setattr(provider_keys, "states", lambda wait=False: {
         "anthropic": "ok", "groq": "ok"})
 
