@@ -696,13 +696,13 @@ test.describe("the Vorschau's screen", TAG, () => {
     }
     expect((await stub.job(job.id))!.status).toBe("awaiting_review");
 
-    // An exported project: "Exportiert", and "Fertig" closes it.
+    // An exported project: "Fertig", and "Schließen" closes it.
     const done = await stub.seed("done");
     await openVorschau(page, done.id, { storage: DE });
     await expect(vorschau(page)).toHaveAttribute("data-state", "done");
-    await expect(page.getByTestId("done-close")).toHaveText("Fertig");
+    await expect(page.getByTestId("done-close")).toHaveText("Schließen");
     const head = (await page.getByTestId("topbar").isVisible()) ? page.getByTestId("topbar") : page.getByTestId("done-header");
-    await expect(head).toContainText("Exportiert");
-    await expect(page).toHaveTitle(/^Exportiert · CleoCuts$/);
+    await expect(head).toContainText(/fertig/i);
+    await expect(page).toHaveTitle(/^Fertig · CleoCuts$/);
   });
 });

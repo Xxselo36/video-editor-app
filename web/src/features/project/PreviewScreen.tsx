@@ -389,7 +389,9 @@ function measureRoom(w: HTMLElement) {
   if (!frame || !info) return;
   const f = frame.getBoundingClientRect();
   w.style.setProperty("--above", `${Math.round(f.top + window.scrollY)}px`);
-  w.style.setProperty("--below", `${Math.ceil(info.getBoundingClientRect().bottom - f.bottom)}px`);
+  // (after an export: down to the save button, the first of the steps)
+  const end = info.querySelector(`ol #${SAVE_ID}`) ?? info;
+  w.style.setProperty("--below", `${Math.ceil(end.getBoundingClientRect().bottom - f.bottom)}px`);
 }
 
 /** Phones in the app shell: the top bar has the title, ⋯ and Fertig. */

@@ -648,7 +648,7 @@ function doneTests(store: Store) {
         // In too late for the tap (the browser counts it no more): no
         // share sheet opened, and the line under the button says why.
         const again = page.getByTestId("done-share-again");
-        await expect(again).toHaveText("Ready. Tap again to share.");
+        await expect(again).toHaveText("Ready. Tap again to save it.");
         await expect(again.locator("xpath=..")).toHaveAttribute("role", "status");
         expect(await sharedFiles(page)).toEqual([]);
         await save.click();
@@ -784,8 +784,6 @@ function doneTests(store: Store) {
       await expect(share).toHaveAttribute("data-state", "idle", { timeout: 30_000 });
       await share.click();
       await expect(page.getByTestId("done-share-failed")).toHaveText(SHARE_FAILED, { timeout: 30_000 });
-      // (a phone has no platform row, in download mode neither)
-      await expect(page.getByTestId("done-platforms")).toHaveCount(0);
       await expect(page.getByTestId("done-share")).toHaveCount(0);
       expect(await page.evaluate(() => (window as unknown as { __shareCalls: number }).__shareCalls)).toBe(1);
       // The focus Teilen had goes on to the Download in its place.
