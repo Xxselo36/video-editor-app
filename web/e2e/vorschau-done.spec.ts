@@ -644,11 +644,11 @@ function doneTests(store: Store) {
         await expect(page.getByTestId("done-share-again")).toHaveCount(0);
         file.release();
         await expect(save).toHaveAttribute("data-state", "ready", { timeout: 15_000 });
-        await expect(save).toHaveText("Share");
+        await expect(save).toHaveText("Save to Photos");
         // In too late for the tap (the browser counts it no more): no
         // share sheet opened, and the line under the button says why.
         const again = page.getByTestId("done-share-again");
-        await expect(again).toHaveText("Ready. Tap again to share.");
+        await expect(again).toHaveText("Ready. Tap again to save it.");
         await expect(again.locator("xpath=..")).toHaveAttribute("role", "status");
         expect(await sharedFiles(page)).toEqual([]);
         await save.click();
@@ -687,7 +687,7 @@ function doneTests(store: Store) {
         const first = labels.findIndex((l) => /\d%$/.test(l));
         expect(first, labels.join(" | ")).toBeGreaterThanOrEqual(0);
         const after = labels.slice(first);
-        expect(after.at(-1), labels.join(" | ")).toBe("Share");
+        expect(after.at(-1), labels.join(" | ")).toBe("Save to Photos");
         const nums = after.slice(0, -1).map((l) => Number(/^Preparing… (\d+)%$/.exec(l)?.[1] ?? NaN));
         expect(nums.every((n, i) => Number.isFinite(n) && (i === 0 || n >= nums[i - 1])), labels.join(" | ")).toBe(true);
         await save.click();
@@ -735,7 +735,7 @@ function doneTests(store: Store) {
       await page.getByTestId("preview-play").click();
       await expect(frame(page)).toHaveAttribute("data-playing", "true");
       await expect(save).toHaveAttribute("data-state", "idle");
-      await expect(save).toHaveText("Share");
+      await expect(save).toHaveText("Save to Photos");
       await expect.poll(() => fetches.at(-1)?.failed).toBeTruthy();
       const tries = fetches.length;
       await page.waitForTimeout(2_500);
@@ -784,8 +784,6 @@ function doneTests(store: Store) {
       await expect(share).toHaveAttribute("data-state", "idle", { timeout: 30_000 });
       await share.click();
       await expect(page.getByTestId("done-share-failed")).toHaveText(SHARE_FAILED, { timeout: 30_000 });
-      // (a phone has no platform row, in download mode neither)
-      await expect(page.getByTestId("done-platforms")).toHaveCount(0);
       await expect(page.getByTestId("done-share")).toHaveCount(0);
       expect(await page.evaluate(() => (window as unknown as { __shareCalls: number }).__shareCalls)).toBe(1);
       // The focus Teilen had goes on to the Download in its place.
@@ -828,7 +826,7 @@ function doneTests(store: Store) {
   test.describe("an iPhone's file over 50 MiB", () => {
     test.use({ userAgent: IPHONE_UA });
 
-    test("still Share: WebKit has no such limit (the cap is 250 MB there)", async ({ page, stub }, info) => {
+    test("still Share: WebKit has no such limit (the cap is 640 MB there)", async ({ page, stub }, info) => {
       test.skip(info.project.name !== "pixel7", "phones only");
       await storageOf(stub, store);
       await fakeShareSheet(page);

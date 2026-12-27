@@ -75,12 +75,14 @@ describe("shareFile", () => {
 });
 
 describe("shareMode", () => {
-  it("shares files up to 250 MB on an iPhone or iPad (WebKit: the page's memory), else downloads", () => {
+  it("shares files up to 640 MB on an iPhone or iPad (WebKit: the page's memory), else downloads", () => {
     const n = nav(async () => {}, true, IPHONE);
     expect(canShareFiles(n)).toBe(true);
     expect(shareCap(n)).toBe(SHARE_MAX_BYTES);
     expect(shareMode(12_000_000, n)).toBe("share");
     expect(shareMode(120_000_000, n)).toBe("share");
+    // (the owner's export, Dec 27: four minutes, 560 MB)
+    expect(shareMode(560 * 1024 * 1024, n)).toBe("share");
     expect(shareMode(SHARE_MAX_BYTES + 1, n)).toBe("download");
     expect(shareMode(null, n)).toBe("download");
     expect(shareMode(12_000_000, nav(async () => {}, false, IPHONE))).toBe("download");

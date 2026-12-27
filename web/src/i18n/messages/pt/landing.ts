@@ -52,7 +52,6 @@ export const ptLanding: Partial<Record<LandingKey, string>> = {
   "site.control.restore": "Todo corte fica visível. Toque em um para trazê-lo de volta.",
   "site.control.text": "Corrija qualquer palavra e redimensione ou mova cada legenda.",
   "site.control.post": "Baixe ou compartilhe, com o texto do seu post e as hashtags prontos para copiar.",
-  "site.control.files": "Arquivos de legenda em SRT e VTT.",
   "site.control.reedit": "Edite de novo sem reenviar o vídeo.",
   "site.faq.title": "Perguntas",
   "site.faq.record.q": "Eu gravo dentro da CleoCuts?",

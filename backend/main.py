@@ -8386,7 +8386,11 @@ async def _await_first_preview(job: Job) -> Job:
                 break
             if (not await run_in_threadpool(_build_stored_preview, cur)
                     and not _PREVIEW_BUILDS.get(job.id)):
-                break   # none on its way (it failed, or the job isn't editable)
+                # None on its way: it failed, the job isn't editable, or a
+                # parallel request's was over before we looked. The job
+                # as it is now says which.
+                cur = await now()
+                break
         if time.monotonic() >= end:
             break
         # (Nothing to read before the build is over.)

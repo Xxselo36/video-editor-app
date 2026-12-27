@@ -52,7 +52,6 @@ export const hiLanding: Partial<Record<LandingKey, string>> = {
   "site.control.restore": "हर कट दिखता रहता है। किसी कट को वापस लाने के लिए उस पर टैप करें।",
   "site.control.text": "कोई भी शब्द ठीक करें, और हर कैप्शन का साइज़ बदलें या उसे खिसकाएँ।",
   "site.control.post": "डाउनलोड या शेयर करें, साथ में आपकी पोस्ट के लिए टेक्स्ट और हैशटैग कॉपी करने को तैयार।",
-  "site.control.files": "SRT और VTT में कैप्शन फ़ाइलें।",
   "site.control.reedit": "बिना दोबारा अपलोड किए फिर से एडिट करें।",
   "site.faq.title": "सवाल",
   "site.faq.record.q": "क्या रिकॉर्डिंग CleoCuts के अंदर करनी होती है?",

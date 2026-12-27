@@ -1,15 +1,14 @@
 /**
- * The "Teilen auf" row of the screen after an export ("Exportiert", the
- * Vorschau's done state) on a computer: which platforms it offers and
- * what the hint under the row says after a click. Plain TS, so the tests
- * drive it.
+ * "Posten", the last step after an export: which platforms it offers and
+ * what the hint under the row says. Plain TS, so the tests drive it.
  *
- * A tile is a link to the platform's upload page in a new tab, and the
- * first one of an export downloads the file too; no clipboard. Phones and
- * tablets have no row (owner, Dec 2026): a web page can't hand the file
- * to TikTok, Instagram or WhatsApp, their tiles only opened the share
- * sheet, which "Teilen" opens too. They keep "Teilen" (or "Herunterladen")
- * and the post text with its "Kopieren".
+ * On a computer a tile is a link to the platform's upload page in a new
+ * tab, and the first one of an export downloads the file too. On a phone
+ * or tablet it opens the app (owner, Dec 27): a web page can't hand the
+ * file over, but by then it is saved (step 1) and the text copied (step
+ * 2). The links are the apps' own (their apple-app-site-association,
+ * read 2026-12-27: TikTok takes its start page, not /upload); without
+ * the app the website opens.
  *
  * Brand names are constants, never messages.
  */
@@ -27,16 +26,24 @@ export type PlatformInfo = {
   sheetName: string;
   /** The upload page (verified redirects 2026-12-05). */
   uploadUrl: string;
+  /** A link the phone's app takes (universal link, Android app link). */
+  appUrl: string;
 };
 
 export const PLATFORMS: readonly PlatformInfo[] = [
-  { id: "tiktok", label: "TikTok", ariaName: "TikTok", sheetName: "TikTok", uploadUrl: "https://www.tiktok.com/upload" },
-  { id: "instagram", label: "Instagram", ariaName: "Instagram", sheetName: "Instagram", uploadUrl: "https://www.instagram.com/" },
-  { id: "youtube", label: "YouTube", ariaName: "YouTube Shorts", sheetName: "YouTube", uploadUrl: "https://www.youtube.com/upload" },
-  { id: "whatsapp", label: "WhatsApp", ariaName: "WhatsApp", sheetName: "WhatsApp", uploadUrl: "https://web.whatsapp.com/" },
+  { id: "tiktok", label: "TikTok", ariaName: "TikTok", sheetName: "TikTok", uploadUrl: "https://www.tiktok.com/upload", appUrl: "https://www.tiktok.com/" },
+  { id: "instagram", label: "Instagram", ariaName: "Instagram", sheetName: "Instagram", uploadUrl: "https://www.instagram.com/", appUrl: "https://www.instagram.com/" },
+  { id: "youtube", label: "YouTube", ariaName: "YouTube Shorts", sheetName: "YouTube", uploadUrl: "https://www.youtube.com/upload", appUrl: "https://www.youtube.com/upload" },
+  { id: "whatsapp", label: "WhatsApp", ariaName: "WhatsApp", sheetName: "WhatsApp", uploadUrl: "https://web.whatsapp.com/", appUrl: "https://api.whatsapp.com/send" },
 ];
 
 export const platformInfo = (id: Platform): PlatformInfo => PLATFORMS.find((p) => p.id === id)!;
+
+/** A tile's link on a phone. WhatsApp's takes the post text along (it
+ *  asks for the chat); the other apps take none. */
+export function appLink(p: PlatformInfo, text: string): string {
+  return p.id === "whatsapp" && text.trim() ? `${p.appUrl}?text=${encodeURIComponent(text)}` : p.appUrl;
+}
 
 export type Hint = { key: MessageKey; params?: Record<string, string> };
 

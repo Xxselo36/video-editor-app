@@ -52,7 +52,6 @@ export const koLanding: Partial<Record<LandingKey, string>> = {
   "site.control.restore": "모든 컷이 그대로 보여요. 탭하면 되돌릴 수 있어요.",
   "site.control.text": "어떤 단어든 고치고, 자막마다 크기와 위치를 바꿀 수 있어요.",
   "site.control.post": "다운로드하거나 공유하세요. 게시물용 텍스트와 해시태그도 바로 복사할 수 있어요.",
-  "site.control.files": "자막 파일은 SRT와 VTT로 받아요.",
   "site.control.reedit": "새로 업로드하지 않아도 다시 편집할 수 있어요.",
   "site.faq.title": "자주 묻는 질문",
   "site.faq.record.q": "CleoCuts 안에서 촬영하나요?",

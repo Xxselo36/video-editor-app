@@ -52,7 +52,6 @@ export const ruLanding: Partial<Record<LandingKey, string>> = {
   "site.control.restore": "Каждая вырезка остаётся на виду. Нажми на любую, чтобы вернуть её.",
   "site.control.text": "Исправь любое слово, измени размер или положение каждого субтитра.",
   "site.control.post": "Скачай или поделись видео, а текст для поста и хештеги можно сразу скопировать.",
-  "site.control.files": "Файлы субтитров в SRT и VTT.",
   "site.control.reedit": "Редактируй снова без повторной загрузки.",
   "site.faq.title": "Вопросы",
   "site.faq.record.q": "Снимать нужно прямо в CleoCuts?",

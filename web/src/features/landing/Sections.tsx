@@ -12,7 +12,7 @@
  */
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ChevronDown, FileText, RefreshCw, Share2, Type } from "lucide-react";
+import { ChevronDown, RefreshCw, Share2, Type } from "lucide-react";
 import { useLang, useT } from "@/i18n";
 import type { MessageKey } from "@/i18n/messages/en";
 import { AUTH_ENABLED } from "@/lib/auth";
@@ -35,7 +35,6 @@ import styles from "./Landing.module.css";
 const CONTROL: { key: MessageKey; icon: typeof Type }[] = [
   { key: "site.control.text", icon: Type },
   { key: "site.control.post", icon: Share2 },
-  { key: "site.control.files", icon: FileText },
   { key: "site.control.reedit", icon: RefreshCw },
 ];
 

@@ -90,21 +90,21 @@ test.describe("the export's quality and progress", V2, () => {
     },
   );
 
-  test("Vorschau: the done screen's download row names the quality (a phone that shares)", async ({ page, stub }, info) => {
-    test.skip(info.project.name !== "pixel7", "the phone lists the main file as a row");
+  test("Vorschau: the done screen names the quality beside step 1 (a phone that shares)", async ({ page, stub }, info) => {
+    test.skip(info.project.name !== "pixel7", "a phone that shares");
     await fakeShareSheet(page);
     const job = await stub.seed("review_speech", { render_seconds: 1 });
     await openVorschau(page, job.id);
     await option(page, "720").click();
     await page.getByTestId("preview-finish").click();
     await expect(vorschau(page)).toHaveAttribute("data-state", "done", { timeout: 60_000 });
-    // (Teilen is the big button: the main file is a row of the list)
+    // (the share sheet is the big button; the plain download a row under it)
     await expect(page.getByTestId("done-share")).toBeVisible();
     await expect(page.locator('[data-testid="done-download"][data-format="primary"]')).toContainText("9:16 · 720p");
-    await expect(page.getByTestId("done-download-meta")).toHaveCount(0);
+    await expect(page.getByTestId("done-download-meta")).toContainText("9:16 · 720p");
   });
 
-  test("Vorschau: on a computer the quality is under the big Herunterladen", async ({ page, stub }, info) => {
+  test("Vorschau: on a computer the quality is right over the big Herunterladen", async ({ page, stub }, info) => {
     test.skip(info.project.name !== "desktop", "a computer's main file is the big button");
     const job = await stub.seed("review_speech", { render_seconds: 1 });
     await openVorschau(page, job.id);
@@ -114,10 +114,10 @@ test.describe("the export's quality and progress", V2, () => {
     const main = page.locator('[data-testid="done-download"][data-format="primary"]');
     await expect(main).toHaveText("Download");
     await expect(page.getByTestId("done-download-meta")).toContainText("9:16 · 720p");
-    // right under the button, not one more row of the list
+    // on the step's title line
     const [b, m] = [await main.boundingBox(), await page.getByTestId("done-download-meta").boundingBox()];
-    expect(m!.y).toBeGreaterThanOrEqual(b!.y + b!.height);
-    expect(m!.y - (b!.y + b!.height)).toBeLessThan(24);
+    expect(m!.y + m!.height).toBeLessThanOrEqual(b!.y);
+    expect(b!.y - (m!.y + m!.height)).toBeLessThan(24);
   });
 
   test("a 720p video: nothing to choose, 720p is sent; a job analysed before the sizes: 720p and 1080p", async ({ page, stub }) => {

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { downloadNow, hintFor, PLATFORMS, platformInfo } from "./platforms";
+import { appLink, downloadNow, hintFor, PLATFORMS, platformInfo } from "./platforms";
 
-describe("the platforms of the row (a computer's)", () => {
+describe("the platforms of the row", () => {
   it("TikTok, Instagram, YouTube, WhatsApp, with their upload pages; YouTube named Shorts to a screen reader; no Andere", () => {
     expect(PLATFORMS.map((p) => p.id)).toEqual(["tiktok", "instagram", "youtube", "whatsapp"]);
     expect(PLATFORMS.map((p) => p.uploadUrl)).toEqual([
@@ -12,6 +12,19 @@ describe("the platforms of the row (a computer's)", () => {
     ]);
     const yt = platformInfo("youtube");
     expect([yt.label, yt.ariaName, yt.sheetName]).toEqual(["YouTube", "YouTube Shorts", "YouTube"]);
+  });
+});
+
+describe("appLink: a phone's links", () => {
+  it("the apps' own; WhatsApp's takes the text along", () => {
+    expect(PLATFORMS.map((p) => appLink(p, " "))).toEqual([
+      "https://www.tiktok.com/",
+      "https://www.instagram.com/",
+      "https://www.youtube.com/upload",
+      "https://api.whatsapp.com/send",
+    ]);
+    expect(appLink(platformInfo("whatsapp"), "Größer & #fyp")).toBe("https://api.whatsapp.com/send?text=Gr%C3%B6%C3%9Fer%20%26%20%23fyp");
+    expect(appLink(platformInfo("tiktok"), "x")).toBe("https://www.tiktok.com/");
   });
 });
 

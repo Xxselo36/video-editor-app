@@ -23,19 +23,18 @@
  *               desktop) and "Fertig" (to Projekte); also what is left of
  *               a project opened again once its time to edit is over
  *               (previewState). The export (its frame always has a
- *               picture: ExportedVideo); "Teilen" on a phone or tablet
- *               whose browser can share the file (the share sheet; "Wird
- *               vorbereitet… 42 %" while the file comes in), else, or
- *               when that fails, "Herunterladen" (with a note why; "tap
- *               again" when the file came in too late for the tap); that
- *               instead of both where the finished video is missing
- *               (has_output false); on a phone or tablet "Text kopieren"
- *               under it; on a computer "Teilen auf" (TikTok, Instagram,
- *               YouTube, WhatsApp: done/platforms.ts; phones and tablets
- *               have no row, "Teilen" is theirs); the quick actions
- *               (Neues Video, Weiter bearbeiten: POST /reopen, the
- *               downloads, SRT / VTT); post text, bonus clips; survey and
- *               tip
+ *               picture: ExportedVideo), then three steps (done/PostSteps):
+ *               1 save it: "In Fotos sichern" on an iPhone, "Speichern
+ *               oder teilen" on another phone or tablet whose browser can
+ *               share the file (the share sheet; "Wird vorbereitet… 42 %"
+ *               while the file comes in), else, or when that fails,
+ *               "Herunterladen" (with a note why; "tap again" when the
+ *               file came in too late for the tap); 2 the post text, "Text
+ *               kopieren"; 3 "Posten" (TikTok, Instagram, YouTube,
+ *               WhatsApp: done/platforms.ts). A notice instead of them
+ *               where the finished video is missing (has_output false).
+ *               Under them "Ändern" (POST /reopen) and "Neues Video";
+ *               bonus clips; survey and tip
  *   failed      the reason, "Anderes Video probieren"
  *
  * Ready and edited also say when an export failed (Exportieren tries
@@ -60,7 +59,7 @@
  */
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CircleCheck, Download, Film, Share, Share2, TriangleAlert } from "lucide-react";
+import { Check, CircleCheck, Download, Film, Images, Share2, TriangleAlert } from "lucide-react";
 import {
   Fragment,
   useCallback,
@@ -105,11 +104,11 @@ import type { JobStatus } from "@/features/jobs/types";
 import { useIsIOS } from "@/features/start/videoPicker";
 import { getLiveUploads, subscribe as subscribeUploads, useLocalWide } from "@/features/upload/uploadState";
 import { BonusClips } from "./done/BonusClips";
-import { CopyPostButton } from "./done/CopyPostButton";
+import { NextTiles } from "./done/NextTiles";
 import { PlatformRow } from "./done/PlatformRow";
 import { downloadNow, hintFor, type Hint, type Platform } from "./done/platforms";
+import { nextStep, Step, Steps } from "./done/PostSteps";
 import { initialPostText, PostText } from "./done/PostText";
-import { QuickActions } from "./done/QuickActions";
 import { Survey } from "./done/Survey";
 import { Tip } from "./done/Tip";
 import {
@@ -390,7 +389,9 @@ function measureRoom(w: HTMLElement) {
   if (!frame || !info) return;
   const f = frame.getBoundingClientRect();
   w.style.setProperty("--above", `${Math.round(f.top + window.scrollY)}px`);
-  w.style.setProperty("--below", `${Math.ceil(info.getBoundingClientRect().bottom - f.bottom)}px`);
+  // (after an export: down to the save button, the first of the steps)
+  const end = info.querySelector(`ol #${SAVE_ID}`) ?? info;
+  w.style.setProperty("--below", `${Math.ceil(end.getBoundingClientRect().bottom - f.bottom)}px`);
 }
 
 /** Phones in the app shell: the top bar has the title, ⋯ and Fertig. */
@@ -577,7 +578,7 @@ export default function PreviewScreen({
   };
 
   // Sharing the export (D21): the share sheet on a phone or tablet whose
-  // browser can share the file (iOS up to 250 MB, else 50 MiB). An
+  // browser can share the file (iOS up to 640 MB, else 50 MiB). An
   // export finished during the visit is fetched ahead, at low priority,
   // once the frame has its picture (ExportedVideo onPicture) or
   // PICTURE_WAIT_MS after done, whichever comes first, and never while
@@ -593,10 +594,14 @@ export default function PreviewScreen({
   }, [state, gen]);
   const [playing, setPlaying] = useState(false);
   const files = exportFiles(job);
+  // The export (renders_ok) saved here, and the text copied last.
+  const [savedGen, setSavedGen] = useState<number | null>(null);
+  const [copiedText, setCopiedText] = useState<{ gen: number; text: string } | null>(null);
   const connection = (navigator as Navigator & { connection?: Connection }).connection;
   const share = useShareFile(job, files.primary, {
     on: handheld && state === "done" && job.has_output,
     prefetch: prefetchAhead(finishedHere || handedOver, connection) && pictured === gen && !playing,
+    onShared: () => setSavedGen(gen),
   });
 
   // The page changed in place: focus that was on a control that went
@@ -705,12 +710,24 @@ export default function PreviewScreen({
   const primaryHref = downloadHref(job, primary);
   const primaryName = job.download_names?.[primary];
   const sharing = handheld && share.state !== "off" && share.state !== "failed";
+  // The files beside the big button's: the other formats, and the main one
+  // where that is Android's share sheet (an iPhone's download would land in
+  // Files, not in Photos). None for a finished video that is missing.
+  const listed = !job.has_output ? [] : files.all.filter((d) => d.format !== primary || (sharing && !ios));
+  // What is done of the steps after this export (page memory only).
+  const saved = savedGen === gen;
+  const copied = copiedText?.gen === gen && copiedText.text === post;
   const onTile = (platform: Platform) => {
+    if (handheld) {
+      track("platform_tapped", { platform, via: "app" });
+      return;
+    }
     // The link opens the tab itself; the first one of this export also downloads it.
     const first = mediaReady && !downloaded.current.has(gen);
     if (first) {
       downloadNow(primaryHref, primaryName);
       downloaded.current.add(gen);
+      setSavedGen(gen);
     }
     track("platform_tapped", { platform, via: "tab" });
     setHint(hintFor({ platform, first }));
@@ -946,76 +963,143 @@ export default function PreviewScreen({
               t("app.done.videoMissing"),
               // (The way on is a row in the list under it.)
               editAgain(job, { editUntil: project.editUntil, now }, t, lang).possible
-                ? t("app.done.videoMissingAgain", { edit: t("app.done.editAgain") })
+                ? t("app.done.videoMissingAgain", { edit: t("app.done.change") })
                 : null,
             )}
           </span>
         </p>
-        {handheld && <CopyPostButton key="copyPost" text={post} className={s.act} />}
+        {post.trim() && (
+          <div key="post">
+            <PostText
+              key={exportKey}
+              job={job}
+              text={post}
+              onText={setPost}
+              copied={copied}
+              onCopied={(text) => setCopiedText({ gen, text })}
+              next={false}
+            />
+          </div>
+        )}
       </>
     );
   } else if (state === "done") {
     const preparing = share.state === "preparing";
+    const next = nextStep({ saved, copied, hasText: post.trim() !== "" });
+    const saveVariant = next === 1 ? "primary" : "tint";
+    const saveIcon = saved ? Check : sharing ? (ios ? Images : Share2) : Download;
     actions = (
-      <>
-        {sharing ? (
-          // Not unavailable while the file comes in: a tap then shares it
-          // once it is in (aria-busy; the label says how far it is).
-          <Button
-            key="save"
-            id={SAVE_ID}
-            size="lg"
-            className={s.act}
-            aria-busy={preparing || undefined}
-            onClick={() => share.share()}
-            data-testid="done-share"
-            data-state={share.state}
-          >
-            <Icon icon={ios ? Share : Share2} size={19} />
-            {preparing ? preparingLabel(t, lang, share.progress) : t("app.done.share")}
-          </Button>
-        ) : (
-          <a
-            key="save"
-            id={SAVE_ID}
-            className={cx(buttonClass("primary", "lg"), s.act)}
-            href={mediaReady ? primaryHref : undefined}
-            download={primaryName ?? true}
-            // (a computer's platform tiles then download it no more)
-            onClick={() => {
-              if (mediaReady) downloaded.current.add(gen);
-            }}
-            data-testid="done-download"
-            data-format={primary}
-          >
-            <Icon icon={Download} size={19} />
-            {t("app.done.download")}
-          </a>
-        )}
-        {/* What the big Herunterladen saves: "9:16 · 720p · 12 MB" (a
-            phone has it on its own download row). */}
-        {!sharing && files.primary && (
-          <p key="saveMeta" className={s.note} data-testid="done-download-meta">
-            {downloadLabel(files.primary.format, files.primary.bytes, job.output_aspect ?? null, t, lang, renderedQuality(job))}
-          </p>
-        )}
-        <div key="saveStatus" className={s.status} role="status">
-          {/* The file came in after the tap counted no more: the share
-              sheet didn't open, the next tap opens it. */}
-          {sharing && share.late && (
-            <p className={s.note} data-testid="done-share-again">
-              {t("app.done.tapAgain")}
+      <Steps>
+        <Step
+          n={1}
+          title={t("app.done.saveVideo")}
+          // What it saves: "9:16 · 1080p · 230 MB".
+          meta={
+            files.primary && (
+              <span className={s.meta} data-testid="done-download-meta">
+                {downloadLabel(files.primary.format, files.primary.bytes, job.output_aspect ?? null, t, lang, renderedQuality(job))}
+              </span>
+            )
+          }
+          done={saved}
+          next={next === 1}
+        >
+          {sharing ? (
+            // Not unavailable while the file comes in: a tap then shares it
+            // once it is in (aria-busy; the label says how far it is).
+            <Button
+              key="save"
+              id={SAVE_ID}
+              size="lg"
+              variant={saveVariant}
+              className={s.act}
+              aria-busy={preparing || undefined}
+              onClick={() => share.share()}
+              data-testid="done-share"
+              data-state={share.state}
+            >
+              <Icon icon={saveIcon} size={19} />
+              {preparing ? preparingLabel(t, lang, share.progress) : t(saved ? "app.done.saveAgain" : ios ? "app.done.toPhotos" : "app.done.saveOrShare")}
+            </Button>
+          ) : (
+            <a
+              key="save"
+              id={SAVE_ID}
+              className={cx(buttonClass(saveVariant, "lg"), s.act)}
+              href={mediaReady ? primaryHref : undefined}
+              download={primaryName ?? true}
+              // (a computer's platform tiles then download it no more)
+              onClick={() => {
+                if (!mediaReady) return;
+                downloaded.current.add(gen);
+                setSavedGen(gen);
+              }}
+              data-testid="done-download"
+              data-format={primary}
+            >
+              <Icon icon={saveIcon} size={19} />
+              {t(saved ? "app.done.saveAgain" : "app.done.download")}
+            </a>
+          )}
+          {/* The iPhone's menu that opens says "Video sichern": that puts it in Photos. */}
+          {sharing && ios && !share.late && !saved && (
+            <p className={s.stepNote} data-testid="done-photos-hint">
+              {t("app.done.photosHint")}
             </p>
           )}
-          {shareFailed && (
-            <p className={s.note} data-testid="done-share-failed">
-              {t(ios ? "app.preview.saveFailed" : "app.done.shareFailed")}
-            </p>
-          )}
-        </div>
-        {/* A phone's post text beside Teilen (a computer has the field's Kopieren). */}
-        {handheld && <CopyPostButton key="copyPost" text={post} className={s.act} />}
-      </>
+          <div className={s.status} role="status">
+            {/* The file came in after the tap counted no more: the share
+                sheet didn't open, the next tap opens it. */}
+            {sharing && share.late && (
+              <p className={s.stepNote} data-testid="done-share-again">
+                {t(ios ? "app.done.tapAgainSave" : "app.done.tapAgain")}
+              </p>
+            )}
+            {shareFailed && (
+              <p className={s.stepNote} data-testid="done-share-failed">
+                {t(ios ? "app.preview.saveFailed" : "app.done.shareFailed")}
+              </p>
+            )}
+          </div>
+          {/* The other formats, and beside Android's share sheet the plain download. */}
+          {listed.map((d) => (
+            <a
+              key={d.format}
+              className={cx(buttonClass("tint", "md"), s.file, PRESS)}
+              href={mediaReady ? downloadHref(job, d.format) : undefined}
+              download={job.download_names?.[d.format] ?? true}
+              data-testid="done-download"
+              data-format={d.format}
+            >
+              <Icon icon={Download} size={16} />
+              {t("app.done.download")}
+              <span className={s.meta}>
+                {downloadLabel(d.format, d.bytes, job.output_aspect ?? null, t, lang, renderedQuality(job))}
+              </span>
+            </a>
+          ))}
+        </Step>
+        <Step n={2} title={t("app.done.postText")} done={copied} next={next === 2}>
+          <PostText
+            key={exportKey}
+            job={job}
+            text={post}
+            onText={setPost}
+            copied={copied}
+            onCopied={(text) => setCopiedText({ gen, text })}
+            next={next === 2}
+          />
+        </Step>
+        <Step n={3} title={t("app.done.post")} next={next === 3}>
+          <PlatformRow
+            hint={handheld ? t("app.done.hint.app") : hint ? t(hint.key, hint.params) : ""}
+            handheld={handheld}
+            text={post}
+            next={next === 3}
+            onTile={onTile}
+          />
+        </Step>
+      </Steps>
     );
   } else if (state === "failed") {
     actions = (
@@ -1036,10 +1120,6 @@ export default function PreviewScreen({
       </>
     );
   }
-
-  // One Herunterladen per file: the main one is the big button unless that
-  // is Teilen; none for a finished video that is missing.
-  const listed = !job.has_output ? [] : sharing ? files.all : files.all.filter((d) => d.format !== primary);
 
   // What a phone's frame leaves room for (preview.module.css --under).
   // While Cleo works on it what it will have once it is ready, and while
@@ -1069,7 +1149,7 @@ export default function PreviewScreen({
           <div className={s.doneHead} data-testid="done-header">
             <p className={s.doneTitle}>
               <Icon icon={CircleCheck} size={20} />
-              {t("app.done.title")}
+              {t("app.export.doneTitle")}
             </p>
             <DoneClose />
           </div>
@@ -1082,21 +1162,13 @@ export default function PreviewScreen({
         </div>
         {state === "done" && (
           <div className={s.after}>
-            {!handheld && job.has_output && <PlatformRow hint={hint ? t(hint.key, hint.params) : ""} onTile={onTile} />}
-            <QuickActions
-              job={job}
-              now={now}
-              downloads={listed}
-              opening={reopen.busy}
-              onEditAgain={() => void refineExport()}
-            />
+            <NextTiles job={job} now={now} opening={reopen.busy} onEditAgain={() => void refineExport()} />
             {reopen.error && (
               <p className={s.error} role="alert" data-testid="preview-error">
                 {reopen.error}
               </p>
             )}
             <div className={s.more}>
-              <PostText key={exportKey} job={job} text={post} onText={setPost} />
               <BonusClips job={job} level={2} />
             </div>
             <div className={s.extras}>

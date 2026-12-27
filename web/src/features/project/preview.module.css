@@ -564,19 +564,7 @@
   }
 }
 
-/* "Teilen auf": the label, the tiles, the hint. */
-.platforms {
-  margin-top: 16px;
-}
-.shareTo {
-  margin: 0 0 8px;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 16px;
-  color: var(--text-muted);
-}
-/* A computer only (phones and tablets have no row). A narrow window:
- * one column per tile across the width (a label may stand out of its
+/* "Posten": the platforms. A phone or a narrow window: one column per tile across the width (a label may stand out of its
  * column on both sides, never into the next one's label). */
 .tiles {
   display: grid;
@@ -622,6 +610,12 @@
   color: var(--text-body);
   transition: color 0.15s ease;
 }
+/* Posting is next: the circles in the step's violet. */
+.tiles[data-next] .circle {
+  border-color: transparent;
+  background: var(--brand-solid);
+  color: #fff;
+}
 /* The ring of focus on the circle, not on the cell. */
 .root .tile:focus-visible {
   outline: none;
@@ -656,129 +650,31 @@
   text-wrap: pretty;
 }
 
-/* The quick actions: one card of rows. */
-.list {
-  display: flex;
-  flex-direction: column;
-  margin-top: 24px;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--surface-1);
-}
-.row {
-  position: relative;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  column-gap: 12px;
-  row-gap: 6px;
-  width: 100%;
-  min-height: 52px;
-  padding: 10px 16px;
-  border: 0;
-  background: none;
-  font: inherit;
-  text-align: start;
-  color: var(--text-strong);
-  text-decoration: none;
-  transition: background-color 0.15s ease;
-}
-/* The divider, inset to the label. */
-.row + .row::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  right: 0;
-  left: 46px;
-  border-top: 1px solid var(--border);
-}
-button.row,
-a.row {
-  cursor: pointer;
-}
-.row:is(a, button):not([aria-disabled="true"]):active {
-  background: var(--surface-2);
-}
-.row[aria-disabled="true"] {
-  cursor: default;
-  opacity: 0.6;
-}
-/* "Weiter bearbeiten" for good no more: muted, its reason as easy to read
- * as any note. */
-.row[data-off] {
-  opacity: 1;
-}
-.row[data-off] .rowLabel {
-  color: var(--text-muted);
-}
-.root .row:focus-visible {
-  outline-offset: -2px;
-}
-.rowIcon {
-  flex: none;
-  color: var(--text-muted);
-  vertical-align: 0;
-}
-.rowLabel {
-  display: flex;
-  flex: 1 1 0;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.35;
-  overflow-wrap: break-word;
-  hyphens: auto;
-  -webkit-hyphens: auto;
-}
-.rowNote {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-muted);
-}
-.rowEnd {
-  flex: none;
-  margin-inline-start: auto;
-  color: var(--text-faint);
-  vertical-align: 0;
-}
-.rowMeta {
-  flex: none;
-  margin-inline-start: auto;
+/* Step 1: beside its title what it saves, under the button what to tap,
+ * and the export's other files. */
+.meta {
   font-size: 13px;
   font-weight: 500;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
-.chips {
-  display: flex;
-  flex: none;
-  gap: 8px;
-  margin-inline-start: auto;
-}
-/* SRT, VTT: 32 px to see, 44 px to tap. */
-.chip {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  height: 32px;
-  padding: 0 10px;
-  border: 1px solid var(--border-hover);
-  border-radius: 8px;
+.stepNote {
+  margin: 8px 0 0;
   font-size: 13px;
-  font-weight: 600;
-  color: var(--text-strong);
-  text-decoration: none;
-  transition: border-color 0.15s ease;
+  line-height: 1.4;
+  color: var(--text-muted);
+  text-wrap: pretty;
 }
-.chip::after {
-  content: "";
-  position: absolute;
-  inset: -6px -2px;
+.root .file {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 8px;
 }
-/* The post text and the bonus clips under the list. */
+/* The bonus clips under the tiles. */
 .more {
   display: flex;
   flex-direction: column;
@@ -807,15 +703,14 @@ a.row {
     border-color: var(--border-strong);
     background: var(--surface-tint);
   }
+  .tiles[data-next] .tile:hover .circle {
+    background: var(--brand-solid-hover);
+  }
   .tile:hover .tileLabel {
     color: var(--text-strong);
   }
-  .close:hover,
-  .chip:hover {
+  .close:hover {
     border-color: var(--border-strong);
-  }
-  .row:is(a, button):not([aria-disabled="true"]):hover {
-    background: var(--surface-2);
   }
 }
 

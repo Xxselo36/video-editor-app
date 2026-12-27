@@ -15,8 +15,8 @@
  *             security, developers.cloudflare.com/r2/reference/data-security,
  *             modal.com/docs/guide/security).
  *   kept      MODAL_KEEP_DAYS, there.
- *   formats   downloads: MP4 (GET /jobs/{id}/download), SRT and VTT
- *             (captions.srt, .vtt), the text to copy. On request: what is
+ *   formats   downloads: MP4 (GET /jobs/{id}/download), the text to
+ *             copy. On request: SRT and VTT (captions.srt, .vtt), what is
  *             stored, the edit document (backend/doc.py) and of the recording
  *             the working copy alone. The file that was uploaded is deleted
  *             once it is analysed (backend/main.py finalize_success).
@@ -71,9 +71,6 @@ const German = (
         <b>Fertige Videos und Bonus-Clips:</b> MP4
       </li>
       <li>
-        <b>Untertitel:</b> SRT und VTT
-      </li>
-      <li>
         <b>Text für deinen Post:</b> als Text zum Kopieren
       </li>
     </Ul>
@@ -84,6 +81,9 @@ const German = (
       <li>
         <b>Aufnahmen:</b> als Arbeitskopie, MP4, höchstens 1080p, im Bildformat deines Projekts. Die Datei, die du
         hochgeladen hast, löschen wir, sobald sie ausgewertet ist.
+      </li>
+      <li>
+        <b>Untertitel deiner fertigen Videos:</b> SRT und VTT
       </li>
       <li>
         <b>Projektdaten:</b> JSON. Darin stehen das Transkript (jedes Wort mit seiner Zeit in Sekunden), deine Schnitte
@@ -147,9 +147,6 @@ const English = (
         <b>Finished videos and bonus clips:</b> MP4
       </li>
       <li>
-        <b>Captions:</b> SRT and VTT
-      </li>
-      <li>
         <b>Text for your post:</b> as text to copy
       </li>
     </Ul>
@@ -160,6 +157,9 @@ const English = (
       <li>
         <b>Recordings:</b> as a working copy, MP4, 1080p at most, in the format of your project. We delete the file you
         uploaded once it is analysed.
+      </li>
+      <li>
+        <b>Captions of your finished videos:</b> SRT and VTT
       </li>
       <li>
         <b>Project data:</b> JSON. It has the transcript (every word with its time in seconds), your cuts and effects,

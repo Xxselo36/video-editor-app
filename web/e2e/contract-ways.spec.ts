@@ -129,8 +129,10 @@ test.describe("while plans are sold", () => {
     await failed;
     await page.waitForTimeout(400);
     await expect(page.getByRole("link", { name: /kündigen|widerrufen/i })).toHaveCount(0);
+    // (listened for before the way is free: the page may ask right then)
+    const answered = page.waitForResponse(config, { timeout: 25_000 });
     await page.unroute(config);
-    await page.waitForResponse(config, { timeout: 15_000 });
+    await answered;
   });
 
   test("a server that hangs: a moment later both are there all the same", SALE, async ({ page, stub }) => {

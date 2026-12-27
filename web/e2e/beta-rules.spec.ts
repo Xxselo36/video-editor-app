@@ -177,7 +177,7 @@ test.describe("every video can be exported 3 times", () => {
     await expect(again(page)).toContainText("All 3 exports used");
     // For everyone: the reason is part of its name, it keeps its place in
     // the tab order, and there is no tooltip to find.
-    await expect(again(page)).toHaveAccessibleName(/^Edit again\s*All 3 exports used$/);
+    await expect(again(page)).toHaveAccessibleName(/^Make changes\s*All 3 exports used$/);
     await expect(again(page)).toHaveAttribute("aria-disabled", "true");
     await again(page).focus();
     await expect(again(page)).toBeFocused();
@@ -391,7 +391,7 @@ test.describe("every video can be exported 3 times", () => {
     await expect(note(page)).toHaveCount(0);
     const done = await stub.seed("done", { owner: owner.id, renders_ok: 5 });
     await open(page, done.id, "done");
-    await expect(again(page)).toHaveText("Edit again");
+    await expect(again(page)).toHaveText("Make changes");
     await expect(again(page)).not.toHaveAttribute("aria-disabled", "true");
   });
 
@@ -411,7 +411,7 @@ test.describe("every video can be exported 3 times", () => {
     const done = await stub.seed("done", { owner: user.id, renders_ok: 1 });
     await readBefore(page, done.id, { now: true }, forget);
     await open(page, done.id, "done");
-    await expect(again(page)).toHaveText("Edit again");
+    await expect(again(page)).toHaveText("Make changes");
     await expect(page.getByTestId("preview-dates")).toHaveCount(0);
   });
 });
@@ -482,7 +482,7 @@ test.describe("30 days to edit, the finished video 90 days after the last export
     await expect(dates(page)).toHaveText([`Finished video until ${await until(over.id, "keep_until")}`]);
     await expect(again(page)).toContainText(`Was possible until ${await until(over.id, "edit_until")}`);
     await expect(again(page)).toHaveAttribute("aria-disabled", "true");
-    await expect(again(page)).toHaveAccessibleName(/^Edit again\s*Was possible until /);
+    await expect(again(page)).toHaveAccessibleName(/^Make changes\s*Was possible until /);
     await expect(page.locator("#preview-save")).toBeVisible();
   });
 
@@ -582,7 +582,7 @@ test.describe("30 days to edit, the finished video 90 days after the last export
     expect(s.keep_until).toBeTruthy();
     await open(page, job.id, "done");
     await expect(page.getByTestId("done-video-missing")).toHaveText(
-      "The finished video is no longer available. Use “Edit again” to export it once more.",
+      "The finished video is no longer available. Use “Make changes” to export it once more.",
     );
     for (const id of ["done-download", "done-share", "done-platforms"]) await expect(page.getByTestId(id)).toHaveCount(0);
     await expect(dates(page)).toHaveText([`Edit until ${await dayOf(page, s.edit_until)}`]);

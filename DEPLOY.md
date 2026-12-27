@@ -2329,6 +2329,7 @@ Code: `backend/captions_v2.py`, `backend/captions/` (Node-Paket + Build),
 |---|---|---|---|
 | `CLEO_CAPTION_ENGINE` | nicht gesetzt = `v2`: der **erste** Export jedes Projekts mit Edit-Dokument (UT3) läuft mit v2, wenn sein Stil in `CLEO_CAPTION_PRESETS_LIVE` steht und die Sprache kann | `optin`: alle bekommen v1, nur ein Browser, der einmal mit `?captions=v2` geöffnet wurde, bekommt v2 (unten) | `v1` oder `off`: niemand bekommt v2, auch nicht per `?captions=v2` |
 | `CLEO_LOUDNORM` | aus: Lautstärke wie aufgenommen | `1`: v2-Exporte auf −14 LUFS (Messung aus der Analyse) | Variable löschen |
+| `CLEO_EXPORT_MAX_MBIT` | 10: höchstens so viele Mbit/s Bild bei 1080p30 (4 Minuten ≈ 300 MB) | andere Zahl; `0`: ohne Grenze (4 Minuten bis 600 MB, zu groß für „Fotos“). Auch auf Modal nötig, dort rechnet der Export | Variable löschen |
 
 - **Ein Projekt behält seine Technik:** Beim ersten Export wird `v1`
   oder `v2` am Job gespeichert (`caption_engine`) und nie mehr geändert.
@@ -2583,12 +2584,15 @@ Warteschlange sofort, mit Warteschlange nach Modal-Timeout + 5 min) und
 stündlich als gescheitert abgeschlossen: Pinning zurück, `r{gen}/` zum
 Löschen vorgemerkt (Log `[spec] settled …`). Notbremse: Variable löschen.
 
-**Fertig-Ansicht:** Download (ein Knopf pro echter Datei,
-Dateiname `{titel}_cleocuts_9x16.mp4`, auch bei japanischen/russischen
-Titeln), am Handy „In Fotos sichern / Teilen“ (bis 250 MB), Post-Text
-bearbeiten/kopieren (beim Export aus dem bearbeiteten Text erzeugt; ein
+**Fertig-Ansicht:** drei Schritte. 1 Speichern: Download (Dateiname
+`{titel}_cleocuts_9x16.mp4`, auch bei japanischen/russischen Titeln), am
+iPhone „In Fotos sichern“ über das Teilen-Menü (bis 640 MB, darüber ein
+Download in „Dateien“), auf Android „Speichern oder teilen“ bis 50 MiB.
+2 Post-Text bearbeiten/kopieren (beim Export aus dem bearbeiteten Text erzeugt; ein
 v2-Neu-Export mit gleichem Text und Schnitt behält ihn, kein „Neu
-erzeugen“), SRT/VTT (`GET /jobs/{id}/captions.srt|vtt`), Bonus-Clips nur
+erzeugen“). 3 Posten: öffnet TikTok, Instagram, YouTube, WhatsApp (am
+Handy die App). SRT/VTT gibt es nur noch über
+`GET /jobs/{id}/captions.srt|vtt`. Darunter Bonus-Clips, nur
 bei unveränderter Timeline und ≥ 90 s, „Cleo cut“-Tipp, Umfrage
 „Musstest du woanders schneiden?“ ab dem 2. fertigen Export, den ein Tab
 zeigt (Fertig-Ansicht des Editors oder Vorschau eines fertigen Projekts,

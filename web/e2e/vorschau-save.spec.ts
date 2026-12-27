@@ -313,7 +313,7 @@ function saveTests(store: Store) {
     await page.getByTestId("export-confirm").click();
     await expect(page).toHaveURL(`${WEB}/app/p/${job.id}`, { timeout: 60_000 });
     const share = page.getByTestId("done-share");
-    await expect(share).toHaveText("Share", { timeout: 30_000 });
+    await expect(share).toHaveText("Save or share", { timeout: 30_000 });
     // Handed over: fetched ahead, no tap needed.
     await expect(share).toHaveAttribute("data-state", "ready", { timeout: 30_000 });
     await share.click();
