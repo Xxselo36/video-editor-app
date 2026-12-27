@@ -436,6 +436,26 @@ def test_a_build_a_parallel_request_started_is_waited_for(client, monkeypatch,
     assert _is(_get(client, job.id, v=0), 1)
     assert len(first_builds["calls"]) == 1
 
+
+def test_a_parallel_build_that_is_over_at_once_counts_too(client, monkeypatch,
+                                                          first_builds):
+    """The same, but that build ends before this request looks whether one
+    is running: its preview is the answer, not a 409."""
+    job = _proxy_job_without_preview(monkeypatch)
+    real = M._build_stored_preview
+    asked: list[str] = []
+
+    def raced(j):
+        asked.append(j.id)
+        assert real(store.get(j.id))
+        assert M._settle_preview_builds(10)
+        return False
+    monkeypatch.setattr(M, "_build_stored_preview", raced)
+    assert _is(_get(client, job.id, v=0), 1)
+    assert len(first_builds["calls"]) == 1
+    assert len(asked) == 1
+
+
 def test_proxy_saves_still_build_nothing(client, monkeypatch, first_builds):
     """Edits while the editor plays the proxy: no encode; the first one
     comes only when a player asks for the preview — of the timeline as

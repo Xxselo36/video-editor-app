@@ -49,8 +49,14 @@ test("the player's address and the downloads' open the files of their project on
   await page.getByTestId("job-card-menu").click();
   await expect(page.getByTestId("job-card-download")).toBeVisible();
   const shown = await files.evaluateAll((links) => links.map((a) => (a as HTMLAnchorElement).href));
-  expect(new Set(shown.map((href) => new URL(href).pathname.split("/").pop()))).toEqual(new Set(["download", "captions.srt", "captions.vtt"]));
+  expect(new Set(shown.map((href) => new URL(href).pathname.split("/").pop()))).toEqual(new Set(["download"]));
   for (const href of shown) await opensItsFileOnly(new URL(href), other.id);
+  // The caption files have no link any more; their address is as closed.
+  for (const kind of ["srt", "vtt"]) {
+    const file = new URL(shown[0]);
+    file.pathname = `/jobs/${job.id}/captions.${kind}`;
+    await opensItsFileOnly(file, other.id);
+  }
 });
 
 test("with a server from before that the player's address has the account's token", TAG, async ({ page, stub }) => {
