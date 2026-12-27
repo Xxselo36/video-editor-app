@@ -52,7 +52,6 @@ export const trLanding: Partial<Record<LandingKey, string>> = {
   "site.control.restore": "Her kesim görünür kalır. Geri getirmek için birine dokun.",
   "site.control.text": "İstediğin kelimeyi düzelt, her altyazının boyutunu ya da konumunu ayarla.",
   "site.control.post": "İndir ya da paylaş. Gönderin için metin ve hashtag'ler kopyalanmaya hazır.",
-  "site.control.files": "SRT ve VTT formatında altyazı dosyaları.",
   "site.control.reedit": "Tekrar yüklemeden yeniden düzenle.",
   "site.faq.title": "Sorular",
   "site.faq.record.q": "Videoyu CleoCuts'ta mı çekiyorum?",

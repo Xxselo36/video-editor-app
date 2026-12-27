@@ -9,7 +9,7 @@
  *
  * Editor-v2 build (@editor-v2): the Vorschau of a finished project (PR2,
  * plan D11, D21; "Exportiert") — one download per distinct file (the main
- * one, the others in the list of quick actions), SRT / VTT, the post text
+ * one, the others under it), the post text
  * saved, Share on a phone whose browser can share the file (an iPhone, an
  * Android phone within 50 MiB; else Download), the survey from the 2nd
  * export seen in a tab (page memory only) — Edit again → export again with the previous export
@@ -86,7 +86,7 @@ test.describe("v1 export flow unchanged (flag off)", () => {
 });
 
 test.describe("the Vorschau of a finished video (editor v2)", V2, () => {
-  test("Download, SRT / VTT, post text, bonus clips all in view, Edit again → export again", async ({ page, stub }) => {
+  test("Download, post text, bonus clips all in view, Make changes → export again", async ({ page, stub }) => {
     // (the download path on a phone too, whatever this Chromium can share)
     await noShareSheet(page);
     const job = await stub.seed("done", { render_seconds: 3 });
@@ -105,15 +105,8 @@ test.describe("the Vorschau of a finished video (editor v2)", V2, () => {
     await expect(page.getByTestId("preview-more")).toHaveCount(0);
     await expect(page.getByTestId("done-post")).toBeVisible();
     await expect(page.getByTestId("done-hooks")).toBeVisible();
-    await expect(page.getByTestId("done-srt")).toBeVisible();
-
-    // The export's captions as files, in output time.
-    const srt = await page.request.get((await page.getByTestId("done-srt").getAttribute("href"))!);
-    expect(srt.ok()).toBeTruthy();
-    expect(await srt.text()).toMatch(/^1\n\d\d:\d\d:\d\d,\d{3} --> /);
-    expect(srt.headers()["content-disposition"]).toContain("_cleocuts.srt");
-    const vtt = await page.request.get((await page.getByTestId("done-vtt").getAttribute("href"))!);
-    expect(await vtt.text()).toMatch(/^WEBVTT\n\n\d\d:\d\d:\d\d\.\d{3} --> /);
+    // No caption files (owner, Dec 27).
+    await expect(page.getByRole("link", { name: /srt|vtt/i })).toHaveCount(0);
 
     // The post text: edited, saved on blur.
     const post = page.getByTestId("done-post");
@@ -125,7 +118,7 @@ test.describe("the Vorschau of a finished video (editor v2)", V2, () => {
     await expect(page.getByTestId("done-tip")).toBeVisible();
 
     // Edit again → reopened (POST /reopen), the editor with the re-edit note.
-    await expect(page.getByTestId("preview-refine")).toHaveText("Edit again");
+    await expect(page.getByTestId("preview-refine")).toHaveText("Make changes");
     await page.getByTestId("preview-refine").click();
     await expect(page).toHaveURL(`${WEB}/app/edit/${job.id}`);
     await expect(page.getByTestId("ed-reedit")).toBeVisible({ timeout: 45_000 });
@@ -215,7 +208,7 @@ test.describe("the Vorschau of a finished video (editor v2)", V2, () => {
       const job = await stub.seed("done");
       await openWithStorage(page, `/app/p/${job.id}`);
       const save = page.getByTestId("done-share");
-      await expect(save).toHaveText("Share", { timeout: 30_000 });
+      await expect(save).toHaveText("Save to Photos", { timeout: 30_000 });
       // Exported before this visit: nothing fetched until the tap (D21).
       await expect(save).toHaveAttribute("data-state", "idle");
       await save.click();
@@ -277,7 +270,7 @@ test.describe("the Vorschau of a finished video (editor v2)", V2, () => {
       await openWithStorage(page, `/app/p/${job.id}`);
       await expect(vorschau(page)).toHaveAttribute("data-state", "done", { timeout: 30_000 });
       const share = page.getByTestId("done-share");
-      await expect(share).toHaveText("Share");
+      await expect(share).toHaveText("Save or share");
       await share.click();
       await sharedOnce(page, "tiktok_3_mistakes_final_cleocuts_9x16.mp4");
     });
@@ -349,7 +342,7 @@ test.describe("export sheet (editor v2)", V2, () => {
 
     // Edit again from its list → the editor; export again: the previous
     // export is mentioned, then replaced, and the editor goes back.
-    await expect(page.getByTestId("preview-refine")).toHaveText("Edit again");
+    await expect(page.getByTestId("preview-refine")).toHaveText("Make changes");
     await page.getByTestId("preview-refine").click();
     await expect(page.getByTestId("ed-reedit")).toBeVisible({ timeout: 45_000 });
     await expect(page.getByTestId("export-sheet")).toHaveCount(0);
@@ -374,7 +367,7 @@ test.describe("export sheet (editor v2)", V2, () => {
     await page.getByTestId("export-confirm").click();
     await expect(page).toHaveURL(`${WEB}/app/p/${job.id}`, { timeout: 60_000 });
     const share = page.getByTestId("done-share");
-    await expect(share).toHaveText("Share", { timeout: 30_000 });
+    await expect(share).toHaveText("Save or share", { timeout: 30_000 });
     // Handed over: fetched ahead, no tap needed.
     await expect(share).toHaveAttribute("data-state", "ready", { timeout: 30_000 });
     expect(await sharedFiles(page)).toEqual([]);

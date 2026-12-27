@@ -52,7 +52,6 @@ export const plLanding: Partial<Record<LandingKey, string>> = {
   "site.control.restore": "Każde cięcie pozostaje widoczne. Dotknij, by je przywrócić.",
   "site.control.text": "Popraw dowolne słowo i zmień rozmiar lub położenie każdego napisu.",
   "site.control.post": "Pobierz lub udostępnij. Tekst do Twojego posta i hashtagi są gotowe do skopiowania.",
-  "site.control.files": "Pliki napisów w formatach SRT i VTT.",
   "site.control.reedit": "Edytuj ponownie bez przesyłania filmu od nowa.",
   "site.faq.title": "Pytania",
   "site.faq.record.q": "Czy nagrywam w CleoCuts?",

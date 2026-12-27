@@ -52,7 +52,6 @@ export const itLanding: Partial<Record<LandingKey, string>> = {
   "site.control.restore": "Ogni taglio resta visibile. Toccane uno per recuperarlo.",
   "site.control.text": "Correggi qualsiasi parola e ridimensiona o sposta ogni sottotitolo.",
   "site.control.post": "Scarica o condividi, con il testo per il tuo post e gli hashtag pronti da copiare.",
-  "site.control.files": "File dei sottotitoli in SRT e VTT.",
   "site.control.reedit": "Modifica di nuovo senza ricaricare il video.",
   "site.faq.title": "Domande",
   "site.faq.record.q": "Devo registrare dentro CleoCuts?",

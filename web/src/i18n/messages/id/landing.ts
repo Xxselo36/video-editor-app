@@ -52,7 +52,6 @@ export const idLanding: Partial<Record<LandingKey, string>> = {
   "site.control.restore": "Setiap potongan tetap terlihat. Ketuk salah satunya untuk mengembalikannya.",
   "site.control.text": "Perbaiki kata apa pun dan ubah ukuran atau pindahkan setiap teks.",
   "site.control.post": "Unduh atau bagikan, dengan teks untuk postinganmu dan hashtag yang siap disalin.",
-  "site.control.files": "File teks dalam format SRT dan VTT.",
   "site.control.reedit": "Edit lagi tanpa unggah ulang.",
   "site.faq.title": "Pertanyaan",
   "site.faq.record.q": "Apakah aku merekam di CleoCuts?",

@@ -15,7 +15,7 @@
  * no "Edit again" next to Fine-tune; pressed, ⋯, the quiet buttons, the
  * done state's small controls and the dialogs' buttons give a little; a
  * long press selects no control's label. The done state's structure
- * (Bonus clips under the title, SRT / VTT spelled out). German: the
+ * (The steps and the bonus clips under the title). German: the
  * button says "Exportieren" and its refusals say "exportiert"; deleting
  * says it without "Export", dashes or "verarbeitet"; the delete button's
  * text reaches AA on its red.
@@ -175,7 +175,7 @@ test.describe("the Vorschau's screen", TAG, () => {
     for (const [job, state, actions] of [
       // the note under the frame (no caption opt-in): the longest ready state
       [ready, "ready", ["preview-captions-after", "preview-finish", "preview-refine"]],
-      // (Edit again is in the list under it; "Exported" and Done above the frame)
+      // (Edit again is under the steps; "Your video is ready" and Close above the frame)
       [done, "done", ["done-header", "done-download"]],
     ] as const) {
       await page.setViewportSize({ width: 1440, height: 900 });
@@ -487,7 +487,7 @@ test.describe("the Vorschau's screen", TAG, () => {
     expect(heights.length).toBeGreaterThanOrEqual(3);
     for (const h of heights) expect(h).toBeGreaterThanOrEqual(44);
     await page.keyboard.press("Escape");
-    for (const id of ["done-copy", "done-srt", "done-vtt", "done-close", "preview-refine", "job-card-menu"]) {
+    for (const id of ["done-copy-post", "done-close", "preview-refine", "job-card-menu"]) {
       // (Safari has only -webkit-user-select; Chromium has both)
       const select = await page.getByTestId(id).first().evaluate((el) => getComputedStyle(el).webkitUserSelect || getComputedStyle(el).userSelect);
       expect(select, id).toBe("none");
@@ -503,7 +503,7 @@ test.describe("the Vorschau's screen", TAG, () => {
     // On phones ⋯ is at the end of the app's top bar (PR3).
     const menu = page.getByTestId("topbar").getByTestId("job-card-menu");
     // Done (Fertig) after ⋯ at the bar's end.
-    await expect(page.getByTestId("topbar").getByTestId("done-close")).toHaveText("Done");
+    await expect(page.getByTestId("topbar").getByTestId("done-close")).toHaveText("Close");
     expect(
       await page
         .getByTestId("topbar")
@@ -587,9 +587,8 @@ test.describe("the Vorschau's screen", TAG, () => {
     const small = [
       page.getByTestId("done-platform").first(),
       page.getByTestId("done-close"),
-      page.getByTestId("done-copy"),
-      page.getByTestId("done-srt"),
-      page.getByTestId("done-vtt"),
+      page.getByTestId("done-new-video"),
+      page.getByTestId("preview-refine"),
       page.getByTestId("done-hooks").getByRole("link").first(),
     ];
     for (const el of small) await expect(el).toBeVisible();
@@ -645,16 +644,13 @@ test.describe("the Vorschau's screen", TAG, () => {
     expect((await pressed(page, close)).scale).toBe("none");
   });
 
-  test("done: the bonus clips' heading sits under the title; SRT and VTT are spelled out", async ({ page, stub }) => {
+  test("done: the steps' and the bonus clips' headings sit under the title", async ({ page, stub }) => {
     const job = await stub.seed("done");
     await openVorschau(page, job.id);
     await expect(vorschau(page)).toHaveAttribute("data-state", "done");
-    // ("Exported", "Share to" and the list are no headings)
-    await expect(page.getByRole("heading", { level: 2 })).toHaveCount(1);
+    await expect(page.getByRole("heading", { level: 2 })).toHaveText(["Save the video", "Text for your post", "Post it", /Bonus clips/]);
     await expect(page.getByRole("heading", { level: 2, name: /Bonus clips/ })).toBeVisible();
     await expect(page.getByRole("heading", { level: 3 })).toHaveCount(0);
-    await expect(page.getByRole("link", { name: "SRT", exact: true })).toBeVisible();
-    await expect(page.getByRole("link", { name: "VTT", exact: true })).toBeVisible();
   });
 
   test("German: Exportieren and its refusals; deleting without Export, dashes or verarbeitet; the delete button AA", async ({

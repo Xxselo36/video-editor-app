@@ -144,13 +144,13 @@ test("320 px: no sideways scroll in any language (New video, Choose captions, th
     await place(page, true, "/app").click();
     await expect(jobCard(page, "Mein_sehr_langer")).toHaveAttribute("data-state", "exported");
     await expect.poll(() => horizontalOverflow(page), { message: `projects ${lang}` }).toBeLessThanOrEqual(1);
-    // The screen after an export: "Exported" and Done in the top bar,
-    // Share and the post text's Copy; no platform row on a phone.
+    // The screen after an export: "Done" and Close in the top bar,
+    // the three steps, the platforms too.
     await jobCard(page, "Mein_sehr_langer").getByTestId("job-card-open").click();
     await expect(page.getByTestId("preview")).toHaveAttribute("data-state", "done");
     await expect(page.getByTestId("topbar").getByTestId("done-close")).toBeVisible();
-    await expect(page.getByTestId("done-copy")).toBeVisible();
-    await expect(page.getByTestId("done-platform")).toHaveCount(0);
+    await expect(page.getByTestId("done-copy-post")).toBeVisible();
+    await expect(page.getByTestId("done-platform")).toHaveCount(4);
     await expect.poll(() => horizontalOverflow(page), { message: `exported ${lang}` }).toBeLessThanOrEqual(1);
     // The bar's title whole, not "Exporti…" (review R5).
     if (FULL_BAR_TITLE.has(lang)) {

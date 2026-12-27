@@ -1217,7 +1217,7 @@ test.describe("the Vorschau and changes the server doesn't have yet", TAG, () =>
     await expect(vorschau(page)).toHaveAttribute("data-state", "finishing");
     await expect(page.getByTestId("preview-refine")).toHaveCount(0);
     await expect(vorschau(page)).toHaveAttribute("data-state", "done", { timeout: 60_000 });
-    await expect(page.getByTestId("preview-refine")).toHaveText("Edit again");
+    await expect(page.getByTestId("preview-refine")).toHaveText("Make changes");
   });
 
   test("sentence edits on a project without an edit document: Export says they are exported from Fine-tune; nothing rendered", async ({

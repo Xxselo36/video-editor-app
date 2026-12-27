@@ -2569,7 +2569,7 @@ def _concat_frame_exact(
     missing frames would put every later clip's sound early)."""
     from backend import captions_v2
     from plugins.premiere.video_editor_premiere import _burn_frame_rate, _frame_plan
-    from src.ffmpeg_utils import filter_complex_args
+    from src.ffmpeg_utils import export_rate_cap, filter_complex_args
     if not clip_paths:
         raise ValueError("no clips to concat")
     rate = _burn_frame_rate(source_path)
@@ -2604,6 +2604,7 @@ def _concat_frame_exact(
         "-c:v", "libx264",
         "-preset", os.environ.get("CLEO_FINAL_PRESET", "veryfast"),
         "-crf", os.environ.get("CLEO_FINAL_CRF", "20"),
+        *export_rate_cap(*(_video_size(clip_paths[0]) or (1080, 1920)), fps),
         *_threads(),
         *BT709_TV_ARGS,
         "-r", f"{rate.numerator}/{rate.denominator}",

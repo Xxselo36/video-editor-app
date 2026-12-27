@@ -644,7 +644,7 @@ function doneTests(store: Store) {
         await expect(page.getByTestId("done-share-again")).toHaveCount(0);
         file.release();
         await expect(save).toHaveAttribute("data-state", "ready", { timeout: 15_000 });
-        await expect(save).toHaveText("Share");
+        await expect(save).toHaveText("Save to Photos");
         // In too late for the tap (the browser counts it no more): no
         // share sheet opened, and the line under the button says why.
         const again = page.getByTestId("done-share-again");
@@ -687,7 +687,7 @@ function doneTests(store: Store) {
         const first = labels.findIndex((l) => /\d%$/.test(l));
         expect(first, labels.join(" | ")).toBeGreaterThanOrEqual(0);
         const after = labels.slice(first);
-        expect(after.at(-1), labels.join(" | ")).toBe("Share");
+        expect(after.at(-1), labels.join(" | ")).toBe("Save to Photos");
         const nums = after.slice(0, -1).map((l) => Number(/^Preparing… (\d+)%$/.exec(l)?.[1] ?? NaN));
         expect(nums.every((n, i) => Number.isFinite(n) && (i === 0 || n >= nums[i - 1])), labels.join(" | ")).toBe(true);
         await save.click();
@@ -735,7 +735,7 @@ function doneTests(store: Store) {
       await page.getByTestId("preview-play").click();
       await expect(frame(page)).toHaveAttribute("data-playing", "true");
       await expect(save).toHaveAttribute("data-state", "idle");
-      await expect(save).toHaveText("Share");
+      await expect(save).toHaveText("Save to Photos");
       await expect.poll(() => fetches.at(-1)?.failed).toBeTruthy();
       const tries = fetches.length;
       await page.waitForTimeout(2_500);
@@ -828,7 +828,7 @@ function doneTests(store: Store) {
   test.describe("an iPhone's file over 50 MiB", () => {
     test.use({ userAgent: IPHONE_UA });
 
-    test("still Share: WebKit has no such limit (the cap is 250 MB there)", async ({ page, stub }, info) => {
+    test("still Share: WebKit has no such limit (the cap is 640 MB there)", async ({ page, stub }, info) => {
       test.skip(info.project.name !== "pixel7", "phones only");
       await storageOf(stub, store);
       await fakeShareSheet(page);

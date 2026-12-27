@@ -660,7 +660,6 @@ export const enApp = {
   "app.done.postText": "Text for your post",
   // A quiet label under that text, never in what is copied (EU AI Act, Art. 50).
   "app.done.aiText": "Written by AI",
-  "app.done.copyText": "Copy",
   "app.done.copied": "Copied",
   // A phone's button under Share: copies the post text (caption and hashtags) for the app it is shared to.
   "app.done.copyPostText": "Copy text",
@@ -670,8 +669,6 @@ export const enApp = {
   "app.done.saving": "Saving…",
   "app.done.saved": "Saved",
   "app.done.saveFailed": "Couldn't save the text. Copy it to keep it.",
-  "app.done.captionFiles": "Caption files",
-  "app.done.editAgain": "Edit again",
   "app.done.newVideo": "New video",
   // Under "Edit again", greyed out: the time to edit is over. Under the title: until when the finished video stays.
   "app.done.editEnded": "Was possible until {date}",
@@ -688,9 +685,17 @@ export const enApp = {
   "app.done.surveySend": "Send",
   "app.done.surveyThanks": "Thanks, that helps us a lot.",
   // The screen after an export ("Exportiert"): header, close, the big share, the platform row and its hints.
-  "app.done.title": "Exported",
-  "app.done.close": "Done",
-  "app.done.share": "Share",
+  "app.done.title": "Done",
+  "app.done.close": "Close",
+  "app.done.saveVideo": "Save the video",
+  "app.done.toPhotos": "Save to Photos",
+  "app.done.saveAgain": "Save again",
+  "app.done.saveOrShare": "Save or share",
+  "app.done.photosHint": "In the menu that opens, tap “Save Video”.",
+  "app.done.tapAgainSave": "Ready. Tap again to save it.",
+  "app.done.post": "Post it",
+  "app.done.change": "Make changes",
+  "app.done.hint.app": "Opens the app. Pick your video there and paste the text.",
   "app.done.shareTo": "Share to",
   // A platform button's name; {platform}: TikTok, Instagram, YouTube Shorts, WhatsApp.
   "app.done.shareOn": "Share to {platform}",

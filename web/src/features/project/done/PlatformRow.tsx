@@ -1,49 +1,54 @@
 "use client";
 /**
- * "Teilen auf": the platform row of the screen after an export on a
- * computer, and the hint under it (platforms.ts). Each tile is a link to
- * the platform's upload page in a new tab (the browser opens it: a
- * user's navigation, no popup). Phones and tablets have no row. The
- * whole cell is the control; the ring of focus is on the circle.
+ * "Posten": the platform row, the last step after an export, and the hint
+ * under it (platforms.ts). On a computer each tile is a link to the
+ * platform's upload page in a new tab (the browser opens it: a user's
+ * navigation, no popup); on a phone or tablet a link the app takes, in
+ * this tab (a tab of its own would stay behind, empty). The whole cell is
+ * the control; the ring of focus is on the circle.
  */
 import type { CSSProperties } from "react";
 import { PRESS } from "@/components/ui/Button";
 import { cx } from "@/components/ui/cx";
 import { useT } from "@/i18n";
 import { PlatformGlyph } from "./PlatformGlyph";
-import { PLATFORMS, type Platform } from "./platforms";
+import { appLink, PLATFORMS, type Platform } from "./platforms";
 import s from "../preview.module.css";
-
-const LABEL_ID = "done-share-to";
 
 export function PlatformRow({
   hint,
+  handheld,
+  text,
+  next,
   onTile,
 }: {
   /** The hint's text, "" for none. */
   hint: string;
+  /** A phone or tablet: the apps. */
+  handheld: boolean;
+  /** The post text (WhatsApp's link takes it along). */
+  text: string;
+  /** Posting is the step that is next. */
+  next: boolean;
   /** A tile's click (the link opens the tab itself). */
   onTile: (platform: Platform) => void;
 }) {
   const t = useT();
   return (
-    <div className={s.platforms}>
-      <p id={LABEL_ID} className={s.shareTo}>
-        {t("app.done.shareTo")}
-      </p>
+    <div>
       <div
         role="group"
-        aria-labelledby={LABEL_ID}
+        aria-label={t("app.done.shareTo")}
         className={s.tiles}
-        data-mode="desktop"
+        data-next={next || undefined}
         style={{ "--n": PLATFORMS.length } as CSSProperties}
         data-testid="done-platforms"
       >
         {PLATFORMS.map((p) => (
           <a
             key={p.id}
-            href={p.uploadUrl}
-            target="_blank"
+            href={handheld ? appLink(p, text) : p.uploadUrl}
+            target={handheld ? undefined : "_blank"}
             rel="noopener noreferrer"
             className={cx(s.tile, PRESS)}
             aria-label={t("app.done.shareOn", { platform: p.ariaName })}

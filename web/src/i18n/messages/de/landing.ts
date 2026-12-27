@@ -52,7 +52,6 @@ export const deLanding: Partial<Record<LandingKey, string>> = {
   "site.control.restore": "Jeder Schnitt bleibt sichtbar. Antippen holt ihn zurück.",
   "site.control.text": "Jedes Wort korrigieren und bei jedem Untertitel Größe und Position ändern.",
   "site.control.post": "Herunterladen oder teilen, mit dem Text für deinen Post und Hashtags zum Kopieren.",
-  "site.control.files": "Untertitel-Dateien als SRT und VTT.",
   "site.control.reedit": "Erneut bearbeiten, ohne neuen Upload.",
   "site.faq.title": "Fragen",
   "site.faq.record.q": "Filme ich direkt in CleoCuts?",

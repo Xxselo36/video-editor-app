@@ -62,7 +62,6 @@ export const enLanding = {
   "site.control.restore": "Every cut stays visible. Tap one to bring it back.",
   "site.control.text": "Fix any word, and resize or move each caption.",
   "site.control.post": "Download or share, with the text for your post and hashtags ready to copy.",
-  "site.control.files": "Caption files as SRT and VTT.",
   "site.control.reedit": "Edit again without a new upload.",
   "site.faq.title": "Questions",
   "site.faq.record.q": "Do I film inside CleoCuts?",

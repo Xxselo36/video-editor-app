@@ -52,7 +52,6 @@ export const jaLanding: Partial<Record<LandingKey, string>> = {
   "site.control.restore": "カットはすべて表示されます。タップすれば元に戻せます。",
   "site.control.text": "どの単語も修正でき、字幕ごとにサイズや位置も変えられます。",
   "site.control.post": "ダウンロードも共有もOK。投稿用テキストとハッシュタグはすぐコピーできます。",
-  "site.control.files": "SRT・VTT形式の字幕ファイル。",
   "site.control.reedit": "アップロードし直さずに再編集できます。",
   "site.faq.title": "よくある質問",
   "site.faq.record.q": "撮影はCleoCutsの中で行いますか？",

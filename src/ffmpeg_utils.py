@@ -527,3 +527,26 @@ def get_ffprobe_path() -> str:
 
     # Fallback: hoffen dass es im PATH ist
     return ffprobe_name
+
+
+# The most an export's picture takes: Mbit/s for 1080x1920 at 30 fps, and
+# in step with its pixels and (by the root: frames twice as often differ
+# less) its frame rate. A grainy phone video in a dim room took 20 and
+# more at a constant quality, 560 MB for four minutes: too big for the
+# phone's share sheet, and so for its Photos. At 10 no difference shows at
+# full size, and the platforms make it smaller again anyway.
+EXPORT_MAX_MBIT = 10.0
+
+
+def export_rate_cap(width: int, height: int, fps: float) -> list[str]:
+    """x264's ceiling for an export of this shape (CLEO_EXPORT_MAX_MBIT;
+    0: none). Below it the constant quality (crf) decides, as before."""
+    try:
+        top = float(os.environ.get("CLEO_EXPORT_MAX_MBIT") or EXPORT_MAX_MBIT)
+    except ValueError:
+        top = EXPORT_MAX_MBIT
+    if top <= 0:
+        return []
+    k = int(top * 1000 * (width * height) / (1080 * 1920)
+            * (max(fps, 1.0) / 30) ** 0.5)
+    return ["-maxrate", f"{k}k", "-bufsize", f"{2 * k}k"]

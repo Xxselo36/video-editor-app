@@ -44,8 +44,7 @@ export type AnalyticsEvent =
   | "reedit_started"
   | "post_export_survey"
   | "share_used"
-  | "srt_downloaded"
-  // a platform tile of "Teilen auf": { platform, via: share | download | tab }
+  // a platform tile of "Posten": { platform, via: tab | app }
   | "platform_tapped"
   // Health
   | "caption_layer_error"

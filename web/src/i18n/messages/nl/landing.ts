@@ -52,7 +52,6 @@ export const nlLanding: Partial<Record<LandingKey, string>> = {
   "site.control.restore": "Elke knip blijft zichtbaar. Tik erop om hem terug te halen.",
   "site.control.text": "Elk woord verbeteren en de grootte of positie van elke ondertitel aanpassen.",
   "site.control.post": "Downloaden of delen, met de tekst voor je post en hashtags klaar om te kopiëren.",
-  "site.control.files": "Ondertitelbestanden als SRT en VTT.",
   "site.control.reedit": "Opnieuw bewerken zonder nieuwe upload.",
   "site.faq.title": "Vragen",
   "site.faq.record.q": "Film ik in CleoCuts zelf?",
