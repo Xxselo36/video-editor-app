@@ -23,6 +23,7 @@ from typing import Any, Callable, NamedTuple
 
 from backend import ears, errors, length_cap, media
 from src.ffmpeg_utils import (
+    AAC_CLEAN,
     BT709_TV_ARGS,
     BT709_TV_TAGS,
     OWN_UNTAGGED,
@@ -1379,6 +1380,13 @@ def _normalize_orientation(
     vf = _normalize_vf(scale_filter, is_hdr, to_tv)
     cut = ["-t", f"{max_seconds:.3f}"] if max_seconds else []
     cfr = ["-fps_mode", "cfr", "-r", cfr_rate] if cfr_rate else _CFR_OWN_RATE
+    if cfr_rate:
+        # The frame nearest to each moment of the new rate. -fps_mode cfr
+        # alone repeats or drops one only once it is more than a frame
+        # off: a phone's wobbling recording ran up to 50 ms behind its
+        # sound (the lips, the owner's report of Dec 28), now at most
+        # half a frame either way. It still fills a late first frame.
+        vf += f",fps=fps={cfr_rate}:round=near"
 
     step = 1
     if proxy_path and cfr_rate:
@@ -1813,9 +1821,9 @@ _PREVIEW_SPAN_GAP_S = 20.0
 # range it covers once into a work file instead (≤ 192 KB per source
 # second) and is cut from that — a process per piece would cost more.
 _PREVIEW_MAX_SPANS = 16
-# The native AAC encoder's fast coder: ~40 % less CPU than the default
-# two-loop search (2.8 → 1.6 s per 80 s of stereo), plenty for a preview.
-_PREVIEW_AAC = ["-c:a", "aac", "-aac_coder", "fast", "-b:a", "128k"]
+# (10 minutes of sound: about 10 s of one core, 3 more than at 128k with
+# the encoder's savings; those made it sound unlike the recording.)
+_PREVIEW_AAC = list(AAC_CLEAN)
 
 
 def _preview_video_args() -> list[str]:
@@ -2597,7 +2605,7 @@ def _concat_frame_exact(
         cmd += [*_threads(), "-i", source_path]
     cmd += [*graph_args, "-map", "[vout]"]
     if audio:
-        cmd += ["-map", "[aout]", "-c:a", "aac", "-b:a", "320k"]
+        cmd += ["-map", "[aout]", *AAC_CLEAN]
     cmd += [
         # Final encode — runs once per render. Defaults tuned with a
         # benchmark (CLEO_FINAL_PRESET / CLEO_FINAL_CRF override).
@@ -3387,7 +3395,7 @@ def _apply_segment_effects(
         "-i", input_path,
         *graph_args,
         "-map", "[outv]",
-        *(["-map", "[aout]", "-c:a", "aac", "-b:a", "320k"] if audio else []),
+        *(["-map", "[aout]", *AAC_CLEAN] if audio else []),
         "-c:v", "libx264", "-preset", "fast", "-crf", "18",
         *_threads(),
         *BT709_TV_ARGS,

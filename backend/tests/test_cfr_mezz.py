@@ -159,3 +159,43 @@ def test_low_fps_upload_is_not_raised_to_24(tmp_path, monkeypatch):
     res = pipeline.analyze_only(str(src), str(tmp_path / "job"), {})
     assert res["mezz_fps"] == pytest.approx(2.0, abs=0.05)
     assert len(_deltas(Path(res["normalized_path"]))) < 12
+
+
+def test_a_wobbling_recording_keeps_its_picture_with_its_sound(tmp_path):
+    """Every frame of the mezz is the upload's nearest one: half a frame
+    off at most. -fps_mode cfr alone let the picture run up to 50 ms
+    behind its sound (the owner's report of Dec 28: the lips)."""
+    import random
+    import numpy as np
+    n, w, h = 300, 64, 64
+    # a phone in a dim room: some frames missing, the others a little off
+    gone = set(random.Random(3).sample(range(5, n - 5), 14))
+    raw = b"".join(bytes([20 + k % 200]) * (w * h) + b"\x80" * (w * h // 2)
+                   for k in range(n))
+    src = tmp_path / "phone.mov"
+    select = "+".join(f"eq(n,{k})" for k in sorted(gone))
+    subprocess.run(
+        [FF, "-v", "error", "-y", "-f", "rawvideo",
+         "-pix_fmt", "yuv420p", "-s", f"{w}x{h}", "-r", "30", "-i", "pipe:0",
+         "-vf", f"select='not({select})',setpts='PTS+(0.004*sin(N))/TB'",
+         "-fps_mode", "passthrough", "-enc_time_base", "1/90000",
+         "-c:v", "libx264", "-crf", "4", "-video_track_timescale", "90000",
+         str(src)], input=raw, check=True, capture_output=True)
+    rate, fps = pipeline.cfr_rate_of(str(src))
+    mezz = tmp_path / "mezz.mp4"
+    pipeline._normalize_orientation(str(src), str(mezz), cfr_rate=rate)
+    out = subprocess.run(
+        [FF, "-v", "error", "-i", str(mezz), "-vf",
+         "extractplanes=y", "-f", "rawvideo", "-"],
+        check=True, capture_output=True).stdout
+    luma = np.frombuffer(out, np.uint8).reshape(-1, w * h).mean(1)
+    assert len(luma) > 290
+    late = []
+    for i, y in enumerate(luma):
+        k = round(i / fps * 30)      # the recording's frame at that time
+        shown = min(range(max(0, k - 6), min(n, k + 7)),
+                    key=lambda j: abs((20 + j % 200) - y))
+        late.append(i / fps - shown / 30)
+    # half a frame, the wobble (4 ms), and a whole frame where one is missing
+    assert abs(float(np.median(late))) < 0.012
+    assert max(late) < 1 / 30 + 0.025 and min(late) > -1 / 30 - 0.025

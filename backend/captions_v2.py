@@ -98,7 +98,6 @@ WEB_SUB_POS = {"clean": 0.70, "classic": 0.72, "subtle": 0.76}
 # Audio fade at every cut (review C9): long enough to remove the click,
 # too short to hear.
 CUT_FADE_S = 0.015
-AUDIO_BITRATE = "256k"
 # The per-clip path seeks each clip's input this much before the clip
 # (on the 10 ms grid: a whole sample at 44.1 and 48 kHz) and cuts the
 # clip out in the graph, so its sound is sample-exact on any ffmpeg.
@@ -1067,7 +1066,8 @@ def render_primary(
         size = scaled_size(src["W"], src["H"], int(out_short))
         graph = graph.replace("[vout]", "[vfull]") + (
             f";[vfull]scale={size[0]}:{size[1]}:flags=lanczos,setsar=1[vout]")
-    from src.ffmpeg_utils import filter_complex_args, get_ffmpeg_path, knows_alpha_mode
+    from src.ffmpeg_utils import (AAC_CLEAN, filter_complex_args, get_ffmpeg_path,
+                                  knows_alpha_mode)
     cmd = [get_ffmpeg_path(), "-y", "-v", "error"]
     if layer_in is None:
         cmd.append("-nostdin")
@@ -1090,7 +1090,7 @@ def render_primary(
     cmd += graph_args
     cmd += ["-map", "[vout]"]
     if audio:
-        cmd += ["-map", "[aout]", "-c:a", "aac", "-b:a", AUDIO_BITRATE]
+        cmd += ["-map", "[aout]", *AAC_CLEAN]
     fps = float(Fraction(src["rate"]))
     cmd += [*_encoder_args(size, fps, frames / fps), *_ffmpeg_threads(), "-r", src["rate"],
             "-movflags", "+faststart", out_path]
