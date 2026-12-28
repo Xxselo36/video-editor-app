@@ -108,6 +108,8 @@ export type ShareSessionOptions = {
   page?: PageVisibility;
   /** The share sheet handed the file on (saved, or sent to an app). */
   onShared?: () => void;
+  /** Right before the share sheet opens; what it returns runs once that is over. */
+  onTry?: () => () => void;
   /** The waits before the second and third try. */
   waits?: readonly number[];
   /** The clock of ask() (performance.now()); tests pass their own. */
@@ -286,7 +288,9 @@ export class ShareSession {
     // Read before share() uses the activation up. A browser without
     // userActivation (Safari before 16.4) is in the tap itself here.
     const counted = nav?.userActivation ? nav.userActivation.isActive : true;
+    const over = this.o.onTry?.();
     void shareFile(f, nav).then((outcome) => {
+      over?.();
       this.sharing = false;
       if (outcome === "shared") {
         track("share_used", { bytes: f.size });
@@ -300,38 +304,36 @@ export class ShareSession {
   }
 }
 
-/** Up to this size an export is fetched before the tap; a bigger one only
- *  when asked for (it is held in the page's memory). */
-export const PREFETCH_MAX_BYTES = 250 * 1024 * 1024;
-
-const BIG_TRY = "cleocuts.share.big";
-/** The big export this tab was holding when its page went down, if any. */
-export function readBigTry(): string | null {
+const TRYING = "cleocuts.share.trying";
+/** The export this device's share sheet was being opened with when the
+ *  page went down, if any (a note that is still there: the outcome of
+ *  every other try takes it back). It stays until that export is made
+ *  anew: not again the same fall, however often the page is opened.
+ *  localStorage: iOS may end the process that keeps a tab's sessionStorage
+ *  along with the page. */
+export function wentDownWith(): string | null {
   try {
-    const key = sessionStorage.getItem(BIG_TRY);
-    sessionStorage.removeItem(BIG_TRY);
-    return key;
+    return localStorage.getItem(TRYING);
   } catch {
     return null;
   }
 }
-/** Noted while a big file is held: a page iOS ends for its memory is
- *  loaded again and finds the note (readBigTry), one that is left or
- *  reloaded takes it back. Returns the taking back. */
-export function noteBigTry(key: string): () => void {
+/** Note the export right before the share sheet opens; returns the taking back. */
+export function noteTry(key: string): () => void {
   const back = () => {
     window.removeEventListener("pagehide", back);
     try {
-      sessionStorage.removeItem(BIG_TRY);
+      localStorage.removeItem(TRYING);
     } catch {
       /* no storage: nothing noted */
     }
   };
   try {
-    sessionStorage.setItem(BIG_TRY, key);
+    localStorage.setItem(TRYING, key);
   } catch {
     /* as above */
   }
+  // (left or reloaded with the sheet open: the page didn't go down)
   window.addEventListener("pagehide", back);
   return back;
 }
@@ -364,9 +366,8 @@ export function useShareFile(
   const href = downloadHref(job, format);
   // One fetch per export and format (a new export starts over).
   const key = `${jobId}:${gen}:${format}`;
-  // A big file the page went down with (its memory) isn't tried again.
-  const big = bytes !== null && bytes > PREFETCH_MAX_BYTES;
-  const [gaveOut] = useState(() => (typeof window === "undefined" ? null : readBigTry()));
+  // The page went down sharing this very export: not again, a download.
+  const [gaveOut] = useState(wentDownWith);
   const usable = on && file !== undefined && shareMode(file.bytes) === "share" && gaveOut !== key;
   // The export a tap asked to fetch, and when (performance.now(): the
   // share sheet opens by itself only while the browser counts that tap).
@@ -376,17 +377,13 @@ export function useShareFile(
   const live = usable && mediaReady;
   // Fetch now; else not yet, or held where it is (`prefetch` turned off
   // again: the Vorschau's video plays). A tap's fetch is never held.
-  const go = (prefetch && !big) || asked;
+  const go = prefetch || asked;
   const want = live && go;
   const [prep, setPrep] = useState<(Prepared & { key: string }) | null>(null);
   const told = useRef(onShared);
   useEffect(() => {
     told.current = onShared;
   });
-  useEffect(() => {
-    if (!big || !live || !asked) return;
-    return noteBigTry(key);
-  }, [big, live, asked, key]);
   const session = useRef<{ key: string; s: ShareSession; ctrl: AbortController } | null>(null);
   const mine = prep?.key === key ? prep : null;
   const result = mine && mine.state !== "preparing" ? mine.state : null;
@@ -431,6 +428,7 @@ export function useShareFile(
       signal: ctrl.signal,
       onChange: (p) => setPrep({ ...p, key }),
       onShared: () => told.current?.(),
+      onTry: () => noteTry(key),
     });
     session.current = { key, s, ctrl };
     if (askedAt !== null) s.ask(askedAt);

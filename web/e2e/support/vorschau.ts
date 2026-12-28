@@ -12,7 +12,7 @@ import { API, WEB } from "./env";
 export const TOUR_DONE = { "cleocuts.editor.tourDone.v1": "1" };
 
 /** Safari on an iPhone: the Vorschau shares the export through the share
- *  sheet ("Save to Photos"; features/start/ios isIOS: up to 640 MB there). */
+ *  sheet ("Save to Photos"; features/start/ios isIOS: up to 140 MB there). */
 export const IPHONE_UA =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
 

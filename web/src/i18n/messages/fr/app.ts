@@ -631,6 +631,7 @@ export const frApp: Partial<Record<AppKey, string>> = {
   "app.done.saveAgain": "Enregistrer à nouveau",
   "app.done.saveOrShare": "Enregistrer ou partager",
   "app.done.photosHint": "Dans le menu qui s’ouvre, touche « Enregistrer la vidéo ».",
+  "app.done.filesHint": "Pour la mettre dans Photos : après le téléchargement, ouvre l’app Fichiers, puis Téléchargements. Touche ta vidéo, l’icône de partage, puis « Enregistrer la vidéo ».",
   "app.done.tapAgainSave": "Prêt. Touche encore pour l’enregistrer.",
   "app.done.post": "Publie",
   "app.done.change": "Modifier",

@@ -2329,7 +2329,7 @@ Code: `backend/captions_v2.py`, `backend/captions/` (Node-Paket + Build),
 |---|---|---|---|
 | `CLEO_CAPTION_ENGINE` | nicht gesetzt = `v2`: der **erste** Export jedes Projekts mit Edit-Dokument (UT3) läuft mit v2, wenn sein Stil in `CLEO_CAPTION_PRESETS_LIVE` steht und die Sprache kann | `optin`: alle bekommen v1, nur ein Browser, der einmal mit `?captions=v2` geöffnet wurde, bekommt v2 (unten) | `v1` oder `off`: niemand bekommt v2, auch nicht per `?captions=v2` |
 | `CLEO_LOUDNORM` | aus: Lautstärke wie aufgenommen | `1`: v2-Exporte auf −14 LUFS (Messung aus der Analyse) | Variable löschen |
-| `CLEO_EXPORT_MAX_MBIT` | 10: höchstens so viele Mbit/s Bild bei 1080p30 (4 Minuten ≈ 300 MB) | andere Zahl; `0`: ohne Grenze (4 Minuten bis 600 MB, zu groß für „Fotos“). Auch auf Modal nötig, dort rechnet der Export | Variable löschen |
+| `CLEO_EXPORT_MAX_MBIT` | 10: höchstens so viele Mbit/s Bild bei 1080p30; ein Video, das damit über 130 MB käme, bekommt weniger (bis 4,5: rund 4 Minuten passen), sonst stürzt Safari beim Sichern in „Fotos“ ab | andere Zahl; `0`: ohne Grenze (4 Minuten bis 600 MB). Auch auf Modal nötig, dort rechnet der Export | Variable löschen |
 
 - **Ein Projekt behält seine Technik:** Beim ersten Export wird `v1`
   oder `v2` am Job gespeichert (`caption_engine`) und nie mehr geändert.
@@ -2586,8 +2586,8 @@ Löschen vorgemerkt (Log `[spec] settled …`). Notbremse: Variable löschen.
 
 **Fertig-Ansicht:** drei Schritte. 1 Speichern: Download (Dateiname
 `{titel}_cleocuts_9x16.mp4`, auch bei japanischen/russischen Titeln), am
-iPhone „In Fotos sichern“ über das Teilen-Menü (bis 640 MB, darüber ein
-Download in „Dateien“), auf Android „Speichern oder teilen“ bis 50 MiB.
+iPhone „In Fotos sichern“ über das Teilen-Menü (bis 140 MB; darüber ein
+Download in „Dateien“, mit einer Anleitung zu „Fotos“), auf Android „Speichern oder teilen“ bis 50 MiB.
 2 Post-Text bearbeiten/kopieren (beim Export aus dem bearbeiteten Text erzeugt; ein
 v2-Neu-Export mit gleichem Text und Schnitt behält ihn, kein „Neu
 erzeugen“). 3 Posten: öffnet TikTok, Instagram, YouTube, WhatsApp (am

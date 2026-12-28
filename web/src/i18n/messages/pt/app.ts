@@ -629,6 +629,7 @@ export const ptApp: Partial<Record<AppKey, string>> = {
   "app.done.saveAgain": "Salvar de novo",
   "app.done.saveOrShare": "Salvar ou compartilhar",
   "app.done.photosHint": "No menu que abrir, toque em \"Salvar Vídeo\".",
+  "app.done.filesHint": "Para levar ao Fotos: depois de baixar, abra o app Arquivos e vá em Downloads. Toque no vídeo, no ícone de compartilhar e em \"Salvar Vídeo\".",
   "app.done.tapAgainSave": "Pronto. Toque de novo para salvar.",
   "app.done.post": "Poste",
   "app.done.change": "Alterar",

@@ -627,6 +627,7 @@ export const koApp: Partial<Record<AppKey, string>> = {
   "app.done.saveAgain": "다시 저장",
   "app.done.saveOrShare": "저장 또는 공유",
   "app.done.photosHint": "열리는 메뉴에서 \"비디오 저장\"을 탭하세요.",
+  "app.done.filesHint": "사진에 넣으려면: 다운로드 후 파일 앱의 다운로드 폴더를 여세요. 영상을 탭하고 공유 아이콘, \"비디오 저장\"을 차례로 탭하세요.",
   "app.done.tapAgainSave": "준비됐어요. 다시 탭하면 저장돼요.",
   "app.done.post": "게시하기",
   "app.done.change": "수정하기",

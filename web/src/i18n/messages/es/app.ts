@@ -631,6 +631,7 @@ export const esApp: Partial<Record<AppKey, string>> = {
   "app.done.saveAgain": "Guardar otra vez",
   "app.done.saveOrShare": "Guardar o compartir",
   "app.done.photosHint": "En el menú que se abre, toca \"Guardar video\".",
+  "app.done.filesHint": "Para pasarlo a Fotos: tras la descarga, abre la app Archivos y entra en Descargas. Toca tu video, luego el icono de compartir y \"Guardar video\".",
   "app.done.tapAgainSave": "Listo. Toca otra vez para guardarlo.",
   "app.done.post": "Publícalo",
   "app.done.change": "Cambiar",

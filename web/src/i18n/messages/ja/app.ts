@@ -628,6 +628,7 @@ export const jaApp: Partial<Record<AppKey, string>> = {
   "app.done.saveAgain": "もう一度保存",
   "app.done.saveOrShare": "保存または共有",
   "app.done.photosHint": "開いたメニューで「ビデオを保存」をタップしてください。",
+  "app.done.filesHint": "「写真」に入れるには：ダウンロード後に「ファイル」アプリの「ダウンロード」を開き、動画をタップして共有アイコンから「ビデオを保存」を選んでください。",
   "app.done.tapAgainSave": "準備できました。もう一度タップすると保存できます。",
   "app.done.post": "投稿する",
   "app.done.change": "編集する",

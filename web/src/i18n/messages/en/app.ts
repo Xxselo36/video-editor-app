@@ -692,6 +692,7 @@ export const enApp = {
   "app.done.saveAgain": "Save again",
   "app.done.saveOrShare": "Save or share",
   "app.done.photosHint": "In the menu that opens, tap “Save Video”.",
+  "app.done.filesHint": "To get it into Photos: after the download, open the Files app and go to Downloads. Tap your video, then the share icon, then “Save Video”.",
   "app.done.tapAgainSave": "Ready. Tap again to save it.",
   "app.done.post": "Post it",
   "app.done.change": "Make changes",

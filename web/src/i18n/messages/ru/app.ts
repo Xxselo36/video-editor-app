@@ -630,6 +630,7 @@ export const ruApp: Partial<Record<AppKey, string>> = {
   "app.done.saveAgain": "Сохранить ещё раз",
   "app.done.saveOrShare": "Сохранить или поделиться",
   "app.done.photosHint": "В открывшемся меню нажми «Сохранить видео».",
+  "app.done.filesHint": "Чтобы видео попало в Фото: после загрузки открой приложение «Файлы», папку «Загрузки». Нажми на видео, затем на значок «Поделиться» и «Сохранить видео».",
   "app.done.tapAgainSave": "Готово. Нажми ещё раз, чтобы сохранить.",
   "app.done.post": "Опубликуй",
   "app.done.change": "Изменить",

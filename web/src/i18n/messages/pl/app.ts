@@ -631,6 +631,7 @@ export const plApp: Partial<Record<AppKey, string>> = {
   "app.done.saveAgain": "Zapisz ponownie",
   "app.done.saveOrShare": "Zapisz lub udostępnij",
   "app.done.photosHint": "W menu, które się otworzy, stuknij „Zachowaj wideo”.",
+  "app.done.filesHint": "Aby trafiło do Zdjęć: po pobraniu otwórz aplikację Pliki i wejdź w Pobrane rzeczy. Stuknij wideo, potem ikonę udostępniania i „Zachowaj wideo”.",
   "app.done.tapAgainSave": "Gotowe. Stuknij jeszcze raz, żeby zapisać.",
   "app.done.post": "Opublikuj",
   "app.done.change": "Zmień",

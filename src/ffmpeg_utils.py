@@ -532,21 +532,36 @@ def get_ffprobe_path() -> str:
 # The most an export's picture takes: Mbit/s for 1080x1920 at 30 fps, and
 # in step with its pixels and (by the root: frames twice as often differ
 # less) its frame rate. A grainy phone video in a dim room took 20 and
-# more at a constant quality, 560 MB for four minutes: too big for the
-# phone's share sheet, and so for its Photos. At 10 no difference shows at
-# full size, and the platforms make it smaller again anyway.
+# more at a constant quality, 560 MB for four minutes. At 10 no difference
+# shows at full size, and the platforms make it smaller again anyway.
 EXPORT_MAX_MBIT = 10.0
+# An iPhone takes a video into Photos only through the share sheet, for
+# which Safari reads all of it into the page's memory, more than once: at
+# about 280 MB the page went down (the owner's iPhone, Dec 28). So a video
+# that would be bigger than this (MB of 2**20, sound included) gets fewer
+# bits, down to EXPORT_MIN_MBIT: up to about four minutes fit. (At 5
+# against 10 the grain is a little smoother, the face the same.)
+EXPORT_FIT_MB = 130.0
+EXPORT_MIN_MBIT = 4.5
+_EXPORT_AUDIO_KBIT = 256
 
 
-def export_rate_cap(width: int, height: int, fps: float) -> list[str]:
-    """x264's ceiling for an export of this shape (CLEO_EXPORT_MAX_MBIT;
-    0: none). Below it the constant quality (crf) decides, as before."""
+def export_rate_cap(width: int, height: int, fps: float,
+                    seconds: float | None = None) -> list[str]:
+    """x264's ceiling for an export of this shape and length
+    (CLEO_EXPORT_MAX_MBIT; 0: none). Below it the constant quality (crf)
+    decides, as before."""
     try:
         top = float(os.environ.get("CLEO_EXPORT_MAX_MBIT") or EXPORT_MAX_MBIT)
     except ValueError:
         top = EXPORT_MAX_MBIT
     if top <= 0:
         return []
-    k = int(top * 1000 * (width * height) / (1080 * 1920)
-            * (max(fps, 1.0) / 30) ** 0.5)
+    shape = ((width * height) / (1080 * 1920)
+             * (max(fps, 1.0) / 30) ** 0.5)
+    k = top * 1000 * shape
+    if seconds and seconds > 0:
+        fits = EXPORT_FIT_MB * 2**20 * 8 / 1000 / seconds - _EXPORT_AUDIO_KBIT
+        k = min(k, max(fits, EXPORT_MIN_MBIT * 1000 * shape))
+    k = int(k)
     return ["-maxrate", f"{k}k", "-bufsize", f"{2 * k}k"]
