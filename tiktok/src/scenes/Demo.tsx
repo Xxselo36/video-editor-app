@@ -111,7 +111,10 @@ export const Demo: React.FC = () => {
           fontSize: 88,
           lineHeight: 1.05,
           letterSpacing: "-0.03em",
-          opacity: interpolate(frame, [0, 10], [0, 1], OUT),
+          // Gone before the next scene's headline fades in at the same place.
+          opacity:
+            interpolate(frame, [0, 10], [0, 1], OUT) *
+            interpolate(frame, [252, 262], [1, 0], LINEAR),
         }}
       >
         Say it while you film.

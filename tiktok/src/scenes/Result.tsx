@@ -38,6 +38,7 @@ export const Result: React.FC = () => {
           fontSize: 88,
           lineHeight: 1.05,
           letterSpacing: "-0.03em",
+          opacity: interpolate(frame, [6, 16], [0, 1], OUT),
         }}
       >
         Upload. Get this back.
@@ -61,10 +62,12 @@ export const Result: React.FC = () => {
               style={{
                 display: frame >= b.from && frame < end ? "flex" : "none",
                 flexDirection: "row",
-                alignItems: "flex-end",
+                flexWrap: "wrap",
+                alignContent: "flex-end",
                 justifyContent: "center",
-                gap: 22,
-                paddingBottom: 190,
+                gap: "0px 22px",
+                // A line that is too wide for the phone wraps to two.
+                padding: "0 36px 190px",
                 fontFamily: CAPTION_FONT,
                 fontWeight: 400,
                 fontSize: 104,

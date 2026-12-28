@@ -3,7 +3,15 @@ import { Background } from "../components/Background";
 import { LogoMark } from "../components/Logo";
 import { C, FONT, OUT } from "../theme";
 
-export const EndCard: React.FC = () => {
+type EndCardProps = {
+  /** One or two short lines under the logo. */
+  readonly tagline?: readonly string[];
+};
+
+/** The closing card of every video: logo, one line, cleocuts.com. */
+export const EndCard: React.FC<EndCardProps> = ({
+  tagline = ["Edit your videos", "by talking."],
+}) => {
   const frame = useCurrentFrame();
 
   return (
@@ -47,9 +55,9 @@ export const EndCard: React.FC = () => {
             opacity: interpolate(frame, [20, 30], [0, 1], OUT),
           }}
         >
-          Edit your videos
-          <br />
-          by talking.
+          {tagline.map((line) => (
+            <div key={line}>{line}</div>
+          ))}
         </div>
         <div
           style={{

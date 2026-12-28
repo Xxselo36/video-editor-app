@@ -1,7 +1,7 @@
 {
-  "name": "tiktok",
+  "name": "cleocuts-tiktok",
   "version": "1.0.0",
-  "description": "My Remotion video",
+  "description": "CleoCuts TikTok videos, built in code with Remotion",
   "repository": {},
   "license": "UNLICENSED",
   "engines": {
@@ -29,7 +29,8 @@
     "dev": "remotion studio",
     "build": "remotion bundle",
     "upgrade": "remotion upgrade",
-    "lint": "eslint src && tsc"
+    "lint": "eslint src && tsc",
+    "frames": "node scripts/frames.mjs"
   },
   "allowScripts": {
     "esbuild": false
