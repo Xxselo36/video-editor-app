@@ -1,0 +1,73 @@
+import { AbsoluteFill, interpolate, useCurrentFrame } from "remotion";
+import { Background } from "../components/Background";
+import { LogoMark } from "../components/Logo";
+import { C, FONT, OUT } from "../theme";
+
+export const EndCard: React.FC = () => {
+  const frame = useCurrentFrame();
+
+  return (
+    <AbsoluteFill style={{ fontFamily: FONT, fontWeight: 700 }}>
+      <Background />
+      <AbsoluteFill
+        style={{
+          alignItems: "center",
+          justifyContent: "center",
+          paddingBottom: 160,
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 28,
+            opacity: interpolate(frame, [8, 18], [0, 1], OUT),
+            translate: interpolate(frame, [8, 18], ["0px 12px", "0px 0px"], OUT),
+          }}
+        >
+          <LogoMark size={170} />
+          <span
+            style={{
+              color: C.textStrong,
+              fontSize: 150,
+              letterSpacing: "-0.02em",
+            }}
+          >
+            CleoCuts
+          </span>
+        </div>
+        <div
+          style={{
+            marginTop: 48,
+            color: C.textBody,
+            fontSize: 68,
+            lineHeight: 1.15,
+            letterSpacing: "-0.02em",
+            textAlign: "center",
+            opacity: interpolate(frame, [20, 30], [0, 1], OUT),
+          }}
+        >
+          Edit your videos
+          <br />
+          by talking.
+        </div>
+        <div
+          style={{
+            marginTop: 72,
+            padding: "30px 64px",
+            borderRadius: 999,
+            backgroundColor: C.brandSolid,
+            boxShadow: "0 0 0 2px rgba(139,92,246,0.5), 0 0 80px rgba(139,92,246,0.4)",
+            color: "#fff",
+            fontSize: 72,
+            letterSpacing: "-0.02em",
+            opacity: interpolate(frame, [32, 42], [0, 1], OUT),
+            translate: interpolate(frame, [32, 42], ["0px 12px", "0px 0px"], OUT),
+          }}
+        >
+          cleocuts.com
+        </div>
+      </AbsoluteFill>
+    </AbsoluteFill>
+  );
+};
