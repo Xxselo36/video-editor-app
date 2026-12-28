@@ -2,6 +2,7 @@ import { Audio } from "@remotion/media";
 import { AbsoluteFill, interpolate, Sequence, staticFile } from "remotion";
 import { BrandTag } from "../../components/BrandTag";
 import { EndCard } from "../../components/EndCard";
+import { Sfx } from "../../components/Sfx";
 import { C, LINEAR, MOVE, OUT } from "../../theme";
 import { CameraRig, lerp3, type Vec3 } from "../../town/CameraRig";
 import { Captions, type CaptionMark } from "../../town/Captions";
@@ -14,7 +15,7 @@ import { add, blend, blink, FACES, idle, POSES, speak, talk } from "../../town/p
 import { Phone, Tripod } from "../../town/Props";
 import { ROOM, Room } from "../../town/Room";
 import { type Shot, ShotPlayer, type ShotProps } from "../../town/Shots";
-import { Bed, Cue } from "../../town/Sound";
+import { Cue } from "../../town/Sound";
 import { Stage } from "../../town/Stage";
 import { Street } from "../../town/Street";
 import narrationJson from "./narration.json";
@@ -93,18 +94,21 @@ const Town: React.FC<ShotProps & { readonly finale?: boolean }> = ({ frame, dura
 const BAKER_SPOT: Vec3 = [3.9, 0.15, 3];
 
 /** b1 to b3: the baker films, trips over his words, and starts again. And again. */
-const BakerFilms: React.FC<ShotProps & { readonly flub?: number; readonly close?: boolean }> = ({ frame, duration, flub, close = false }) => {
+const BakerFilms: React.FC<ShotProps & { readonly flub?: number; readonly close?: boolean; readonly rage?: number }> = ({ frame, duration, flub, close = false, rage = 0 }) => {
   const t = interpolate(frame, [0, duration], [0, 1], LINEAR);
-  const k = flub === undefined ? 0 : interpolate(frame, [flub, flub + 8], [0, 1], OUT);
+  const k = flub === undefined ? 0 : interpolate(frame, [flub, flub + 6], [0, 1], OUT);
   const say = talking(frame, "baker");
+  const flubPose = rage === 2 ? add(POSES.cheer, { lean: -0.1, headPitch: -0.2 }) : rage === 1 ? POSES.facepalm : POSES.startle;
+  const flubFace: FigureFace = rage === 2 ? { ...FACES.angry, mouth: "open" } : rage === 1 ? FACES.wince : FACES.shocked;
+  const shake = rage === 2 ? Math.sin(frame * 2.3) * 0.03 * k : 0;
   return (
     <Outside motes={[2, 2.5, 3]}>
       {close ? (
-        <CameraRig position={lerp3([1.7, 1.5, 5.4], [1.9, 1.48, 5.1], t)} target={[3.9, 1.15, 3]} fov={34} />
+        <CameraRig position={lerp3([0.2 + rage * 0.5, 1.6, 5.9 - rage * 0.4], [0.4 + rage * 0.5, 1.55, 5.6 - rage * 0.4], t)} target={[3.7, 1.05 + shake, 3]} fov={36 - rage * 3} roll={shake} />
       ) : (
         <CameraRig position={lerp3([-1.4, 1.9, 6.6], [-1.0, 1.8, 6.0], t)} target={[3.4, 1.0, 3]} fov={42} />
       )}
-      <Filmer look={BAKER} spot={BAKER_SPOT} side={1} pose={blend(say.pose, close ? POSES.facepalm : POSES.startle, k)} face={k > 0.4 ? FACES.wince : say.face} />
+      <Filmer look={BAKER} spot={BAKER_SPOT} side={1} pose={blend(say.pose, flubPose, k)} face={k > 0.4 ? flubFace : say.face} />
     </Outside>
   );
 };
@@ -121,7 +125,7 @@ const AllNight: React.FC<ShotProps> = ({ frame, duration }) => {
         position={[ROOM.chair[0], 0.5, ROOM.chair[2]]}
         rotationY={Math.PI}
         pose={add(POSES.sit, { armL: 0.9, armR: 0.9 + Math.sin(frame / 3) * 0.08, lean: 0.2, headPitch: 0.15 + Math.sin(frame / 25) * 0.05 })}
-        face={{ ...FACES.sad, eyes: 0.5 }}
+        face={{ ...FACES.sad, eyes: 0.45, brows: -1 }}
       />
     </>
   );
@@ -230,7 +234,9 @@ const SHOTS: readonly Shot[] = [
   { id: "town", from: 0, component: Town },
   { id: "baker", from: at("b1"), component: BakerFilms },
   { id: "trips", from: at("b2"), component: (p) => <BakerFilms {...p} flub={16} /> },
-  { id: "again", from: at("b3"), component: (p) => <BakerFilms {...p} flub={0} close /> },
+  { id: "again", from: at("b3"), component: (p) => <BakerFilms {...p} flub={2} /> },
+  { id: "again2", from: at("b3b"), component: (p) => <BakerFilms {...p} flub={0} close rage={1} /> },
+  { id: "again3", from: at("b3c"), component: (p) => <BakerFilms {...p} flub={0} close rage={2} /> },
   { id: "night", from: at("b4"), component: AllNight },
   { id: "posts", from: at("c1"), component: Posts },
   { id: "lights", from: at("c2"), component: LightsOut },
@@ -264,8 +270,23 @@ export const ThisTown: React.FC = () => (
     </Sequence>
     <BrandTag hideFrom={SPEECH_END} />
     <Audio src={staticFile("voice/ThisTown/narration.wav")} from={START} />
-    <Bed volume={1.4} />
+    {/* Sound effects only; music is added when the video is posted. */}
+    {(["b1", "b4", "c1", "d1", "f1", "g1"] as const).map((l) => (
+      <Cue key={l} name="whoosh-soft" at={at(l) - 3} volume={0.8} />
+    ))}
+    <Sfx name="error" at={at("b2") + 18} volume={0.45} />
+    <Sfx name="error" at={at("b3") + 3} volume={0.5} />
+    <Sfx name="error" at={at("b3b") + 1} volume={0.55} />
+    <Sfx name="error" at={at("b3c") + 1} volume={0.65} />
+    <Sfx name="tick" at={at("b4") + 20} volume={0.4} />
+    <Sfx name="tick" at={at("b4") + 50} volume={0.4} />
+    <Sfx name="switch-off" at={at("c2") + 4} volume={0.5} />
+    <Sfx name="error" at={at("d3") + 15} volume={0.45} />
+    <Cue name="riser" at={at("e1") - 62} volume={0.45} />
+    <Sfx name="pop" at={at("e1")} volume={0.6} />
+    <Sfx name="swipe" at={at("f2") + 6} volume={0.5} />
     <Cue name="sparkle" at={word("f2", 6)} volume={0.9} />
-    <Cue name="relief" at={word("f2", 6) - 10} volume={0.9} />
+    <Sfx name="confirm" at={word("f2", 6) + 4} volume={0.6} />
+    <Sfx name="confirm" at={at("g1") + 18} volume={0.5} />
   </AbsoluteFill>
 );

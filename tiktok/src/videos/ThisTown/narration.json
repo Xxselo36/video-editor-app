@@ -1,91 +1,103 @@
 {
  "voice": "am_fenrir",
- "speed": 1.1,
- "duration": 29.9667,
+ "speed": 1.03,
+ "duration": 32.8,
  "lines": [
   {
    "id": "a1",
    "text": "In this town, everyone makes videos.",
    "start": 0.0333,
-   "end": 1.8433
+   "end": 1.8583
   },
   {
    "id": "b1",
    "text": "The baker films his bread every morning.",
-   "start": 2.2,
-   "end": 4.12
+   "start": 2.2333,
+   "end": 4.1683
   },
   {
    "id": "b2",
    "text": "But he trips over his words, so he starts again.",
-   "start": 4.4333,
-   "end": 6.6783
+   "start": 4.5,
+   "end": 6.835
   },
   {
    "id": "b3",
    "text": "And again.",
-   "start": 7.0,
-   "end": 7.54
+   "start": 7.1667,
+   "end": 7.7467
+  },
+  {
+   "id": "b3b",
+   "text": "And again.",
+   "start": 8.0667,
+   "end": 8.6467
+  },
+  {
+   "id": "b3c",
+   "text": "And again!",
+   "start": 8.9667,
+   "end": 9.5267
   },
   {
    "id": "b4",
    "text": "Then he sits up all night, cutting out every bad take by hand.",
-   "start": 7.9667,
-   "end": 11.0817
+   "start": 10.0333,
+   "end": 13.3383
   },
   {
    "id": "c1",
    "text": "The woman across the street posts every single day.",
-   "start": 11.5,
-   "end": 13.98
+   "start": 13.7667,
+   "end": 16.3617
   },
   {
    "id": "c2",
    "text": "And her lights go out early.",
-   "start": 14.3,
-   "end": 15.48
+   "start": 16.6667,
+   "end": 17.9167
   },
   {
    "id": "d1",
    "text": "Last night, I asked her how.",
-   "start": 15.9,
-   "end": 17.13
+   "start": 18.3333,
+   "end": 19.6083
   },
   {
    "id": "d2",
    "text": "She showed me.",
-   "start": 17.4333,
-   "end": 18.1283
+   "start": 19.9333,
+   "end": 20.6733
   },
   {
    "id": "d3",
    "text": "She messed up a line, and she just said two words.",
-   "start": 18.5,
-   "end": 20.8
+   "start": 21.0333,
+   "end": 23.4033
   },
   {
    "id": "e1",
    "text": "Cleo cut.",
-   "start": 21.3667,
-   "end": 22.0117
+   "start": 23.9667,
+   "end": 24.6367
   },
   {
    "id": "f1",
    "text": "Then she said the line again and kept filming.",
-   "start": 22.6333,
-   "end": 24.5783
+   "start": 25.2667,
+   "end": 27.2667
   },
   {
    "id": "f2",
    "text": "She uploaded it to Cleo Cuts, and the bad take was gone.",
-   "start": 24.9333,
-   "end": 27.8933
+   "start": 27.6333,
+   "end": 30.6983
   },
   {
    "id": "g1",
    "text": "Now the whole town says it.",
-   "start": 28.3667,
-   "end": 29.5517
+   "start": 31.1667,
+   "end": 32.3767
   }
  ],
  "words": [
@@ -104,7 +116,7 @@
   {
    "text": "town,",
    "start": 0.2683,
-   "end": 0.6333,
+   "end": 0.6433,
    "line": "a1"
   },
   {
@@ -122,583 +134,607 @@
   {
    "text": "videos.",
    "start": 1.3183,
-   "end": 1.8433,
+   "end": 1.8583,
    "line": "a1"
   },
   {
    "text": "The",
-   "start": 2.2,
-   "end": 2.22,
+   "start": 2.2333,
+   "end": 2.2683,
    "line": "b1"
   },
   {
    "text": "baker",
-   "start": 2.22,
-   "end": 2.62,
+   "start": 2.2683,
+   "end": 2.6683,
    "line": "b1"
   },
   {
    "text": "films",
-   "start": 2.62,
-   "end": 2.92,
+   "start": 2.6683,
+   "end": 2.9683,
    "line": "b1"
   },
   {
    "text": "his",
-   "start": 2.92,
-   "end": 3.07,
+   "start": 2.9683,
+   "end": 3.1183,
    "line": "b1"
   },
   {
    "text": "bread",
-   "start": 3.14,
-   "end": 3.395,
+   "start": 3.1883,
+   "end": 3.4433,
    "line": "b1"
   },
   {
    "text": "every",
-   "start": 3.395,
-   "end": 3.695,
+   "start": 3.4433,
+   "end": 3.7433,
    "line": "b1"
   },
   {
    "text": "morning.",
-   "start": 3.695,
-   "end": 4.12,
+   "start": 3.7433,
+   "end": 4.1683,
    "line": "b1"
   },
   {
    "text": "But",
-   "start": 4.4333,
-   "end": 4.4933,
+   "start": 4.5,
+   "end": 4.56,
    "line": "b2"
   },
   {
    "text": "he",
-   "start": 4.4933,
-   "end": 4.5933,
+   "start": 4.56,
+   "end": 4.66,
    "line": "b2"
   },
   {
    "text": "trips",
-   "start": 4.5933,
-   "end": 4.9183,
+   "start": 4.66,
+   "end": 4.985,
    "line": "b2"
   },
   {
    "text": "over",
-   "start": 4.9183,
-   "end": 5.1183,
+   "start": 4.985,
+   "end": 5.185,
    "line": "b2"
   },
   {
    "text": "his",
-   "start": 5.1183,
-   "end": 5.2683,
+   "start": 5.185,
+   "end": 5.335,
    "line": "b2"
   },
   {
    "text": "words,",
-   "start": 5.2683,
-   "end": 5.7183,
+   "start": 5.335,
+   "end": 5.785,
    "line": "b2"
   },
   {
    "text": "so",
-   "start": 5.7433,
-   "end": 5.8933,
+   "start": 5.81,
+   "end": 5.96,
    "line": "b2"
   },
   {
    "text": "he",
-   "start": 5.8933,
-   "end": 5.9933,
+   "start": 5.96,
+   "end": 6.06,
    "line": "b2"
   },
   {
    "text": "starts",
-   "start": 5.9933,
-   "end": 6.3183,
+   "start": 6.06,
+   "end": 6.41,
    "line": "b2"
   },
   {
    "text": "again.",
-   "start": 6.3183,
-   "end": 6.6783,
+   "start": 6.41,
+   "end": 6.835,
    "line": "b2"
   },
   {
    "text": "And",
-   "start": 7.0,
-   "end": 7.07,
+   "start": 7.1667,
+   "end": 7.2517,
    "line": "b3"
   },
   {
    "text": "again.",
-   "start": 7.07,
-   "end": 7.54,
+   "start": 7.2517,
+   "end": 7.7467,
    "line": "b3"
   },
   {
+   "text": "And",
+   "start": 8.0667,
+   "end": 8.1517,
+   "line": "b3b"
+  },
+  {
+   "text": "again.",
+   "start": 8.1517,
+   "end": 8.6467,
+   "line": "b3b"
+  },
+  {
+   "text": "And",
+   "start": 8.9667,
+   "end": 9.0517,
+   "line": "b3c"
+  },
+  {
+   "text": "again!",
+   "start": 9.0517,
+   "end": 9.5267,
+   "line": "b3c"
+  },
+  {
    "text": "Then",
-   "start": 7.9667,
-   "end": 8.0317,
+   "start": 10.0333,
+   "end": 10.1133,
    "line": "b4"
   },
   {
    "text": "he",
-   "start": 8.0317,
-   "end": 8.1317,
+   "start": 10.1133,
+   "end": 10.2133,
    "line": "b4"
   },
   {
    "text": "sits",
-   "start": 8.1317,
-   "end": 8.3817,
+   "start": 10.2133,
+   "end": 10.4883,
    "line": "b4"
   },
   {
    "text": "up",
-   "start": 8.3817,
-   "end": 8.5017,
+   "start": 10.4883,
+   "end": 10.6133,
    "line": "b4"
   },
   {
    "text": "all",
-   "start": 8.5467,
-   "end": 8.7567,
+   "start": 10.6533,
+   "end": 10.8633,
    "line": "b4"
   },
   {
    "text": "night,",
-   "start": 8.7567,
-   "end": 9.0917,
+   "start": 10.8633,
+   "end": 11.2483,
    "line": "b4"
   },
   {
    "text": "cutting",
-   "start": 9.1717,
-   "end": 9.4567,
+   "start": 11.3433,
+   "end": 11.6383,
    "line": "b4"
   },
   {
    "text": "out",
-   "start": 9.4567,
-   "end": 9.6667,
+   "start": 11.6383,
+   "end": 11.8483,
    "line": "b4"
   },
   {
    "text": "every",
-   "start": 9.7217,
-   "end": 9.9817,
+   "start": 11.9033,
+   "end": 12.1633,
    "line": "b4"
   },
   {
    "text": "bad",
-   "start": 9.9817,
-   "end": 10.2567,
+   "start": 12.1633,
+   "end": 12.4633,
    "line": "b4"
   },
   {
    "text": "take",
-   "start": 10.2567,
-   "end": 10.4917,
+   "start": 12.4633,
+   "end": 12.6983,
    "line": "b4"
   },
   {
    "text": "by",
-   "start": 10.5367,
-   "end": 10.6817,
+   "start": 12.7433,
+   "end": 12.8883,
    "line": "b4"
   },
   {
    "text": "hand.",
-   "start": 10.6817,
-   "end": 11.0817,
+   "start": 12.8883,
+   "end": 13.3383,
    "line": "b4"
   },
   {
    "text": "The",
-   "start": 11.5,
-   "end": 11.52,
+   "start": 13.7667,
+   "end": 13.8017,
    "line": "c1"
   },
   {
    "text": "woman",
-   "start": 11.52,
-   "end": 11.77,
+   "start": 13.8017,
+   "end": 14.0517,
    "line": "c1"
   },
   {
    "text": "across",
-   "start": 11.77,
-   "end": 12.095,
+   "start": 14.0517,
+   "end": 14.4017,
    "line": "c1"
   },
   {
    "text": "the",
-   "start": 12.095,
-   "end": 12.17,
+   "start": 14.4017,
+   "end": 14.5017,
    "line": "c1"
   },
   {
    "text": "street",
-   "start": 12.17,
-   "end": 12.485,
+   "start": 14.5017,
+   "end": 14.8267,
    "line": "c1"
   },
   {
    "text": "posts",
-   "start": 12.55,
-   "end": 12.91,
+   "start": 14.9017,
+   "end": 15.2667,
    "line": "c1"
   },
   {
    "text": "every",
-   "start": 12.985,
-   "end": 13.245,
+   "start": 15.3417,
+   "end": 15.6017,
    "line": "c1"
   },
   {
    "text": "single",
-   "start": 13.245,
-   "end": 13.645,
+   "start": 15.6017,
+   "end": 16.0017,
    "line": "c1"
   },
   {
    "text": "day.",
-   "start": 13.645,
-   "end": 13.98,
+   "start": 16.0017,
+   "end": 16.3617,
    "line": "c1"
   },
   {
    "text": "And",
-   "start": 14.3,
-   "end": 14.345,
+   "start": 16.6667,
+   "end": 16.7317,
    "line": "c2"
   },
   {
    "text": "her",
-   "start": 14.345,
-   "end": 14.445,
+   "start": 16.7317,
+   "end": 16.8317,
    "line": "c2"
   },
   {
    "text": "lights",
-   "start": 14.445,
-   "end": 14.77,
+   "start": 16.8317,
+   "end": 17.1567,
    "line": "c2"
   },
   {
    "text": "go",
-   "start": 14.77,
-   "end": 14.92,
+   "start": 17.1567,
+   "end": 17.3067,
    "line": "c2"
   },
   {
    "text": "out",
-   "start": 14.92,
-   "end": 15.07,
+   "start": 17.3067,
+   "end": 17.4567,
    "line": "c2"
   },
   {
    "text": "early.",
-   "start": 15.07,
-   "end": 15.48,
+   "start": 17.4567,
+   "end": 17.9167,
    "line": "c2"
   },
   {
    "text": "Last",
-   "start": 15.9,
-   "end": 16.09,
+   "start": 18.3333,
+   "end": 18.5483,
    "line": "d1"
   },
   {
    "text": "night,",
-   "start": 16.09,
-   "end": 16.265,
+   "start": 18.5483,
+   "end": 18.7233,
    "line": "d1"
   },
   {
    "text": "I",
-   "start": 16.29,
-   "end": 16.365,
+   "start": 18.7483,
+   "end": 18.8233,
    "line": "d1"
   },
   {
    "text": "asked",
-   "start": 16.365,
-   "end": 16.64,
+   "start": 18.8233,
+   "end": 19.0983,
    "line": "d1"
   },
   {
    "text": "her",
-   "start": 16.64,
-   "end": 16.74,
+   "start": 19.0983,
+   "end": 19.1983,
    "line": "d1"
   },
   {
    "text": "how.",
-   "start": 16.74,
-   "end": 17.13,
+   "start": 19.1983,
+   "end": 19.6083,
    "line": "d1"
   },
   {
    "text": "She",
-   "start": 17.4333,
-   "end": 17.5333,
+   "start": 19.9333,
+   "end": 20.0283,
    "line": "d2"
   },
   {
    "text": "showed",
-   "start": 17.5333,
-   "end": 17.8083,
+   "start": 20.0283,
+   "end": 20.3533,
    "line": "d2"
   },
   {
    "text": "me.",
-   "start": 17.8083,
-   "end": 18.1283,
+   "start": 20.3533,
+   "end": 20.6733,
    "line": "d2"
   },
   {
    "text": "She",
-   "start": 18.5,
-   "end": 18.58,
+   "start": 21.0333,
+   "end": 21.1583,
    "line": "d3"
   },
   {
    "text": "messed",
-   "start": 18.58,
-   "end": 18.83,
+   "start": 21.1583,
+   "end": 21.4083,
    "line": "d3"
   },
   {
    "text": "up",
-   "start": 18.83,
-   "end": 18.955,
+   "start": 21.4083,
+   "end": 21.5333,
    "line": "d3"
   },
   {
    "text": "a",
-   "start": 18.955,
-   "end": 19.005,
+   "start": 21.5333,
+   "end": 21.5833,
    "line": "d3"
   },
   {
    "text": "line,",
-   "start": 19.005,
-   "end": 19.405,
+   "start": 21.5833,
+   "end": 21.9833,
    "line": "d3"
   },
   {
    "text": "and",
-   "start": 19.43,
-   "end": 19.53,
+   "start": 22.0083,
+   "end": 22.1333,
    "line": "d3"
   },
   {
    "text": "she",
-   "start": 19.53,
-   "end": 19.655,
+   "start": 22.1333,
+   "end": 22.2583,
    "line": "d3"
   },
   {
    "text": "just",
-   "start": 19.655,
-   "end": 19.83,
+   "start": 22.2583,
+   "end": 22.4333,
    "line": "d3"
   },
   {
    "text": "said",
-   "start": 19.83,
-   "end": 20.065,
+   "start": 22.4333,
+   "end": 22.6683,
    "line": "d3"
   },
   {
    "text": "two",
-   "start": 20.105,
-   "end": 20.305,
+   "start": 22.7083,
+   "end": 22.9083,
    "line": "d3"
   },
   {
    "text": "words.",
-   "start": 20.305,
-   "end": 20.8,
+   "start": 22.9083,
+   "end": 23.4033,
    "line": "d3"
   },
   {
    "text": "Cleo",
-   "start": 21.3667,
-   "end": 21.6117,
+   "start": 23.9667,
+   "end": 24.2267,
    "line": "e1"
   },
   {
    "text": "cut.",
-   "start": 21.6117,
-   "end": 22.0117,
+   "start": 24.2267,
+   "end": 24.6367,
    "line": "e1"
   },
   {
    "text": "Then",
-   "start": 22.6333,
-   "end": 22.7233,
+   "start": 25.2667,
+   "end": 25.3717,
    "line": "f1"
   },
   {
    "text": "she",
-   "start": 22.7233,
-   "end": 22.8483,
+   "start": 25.3717,
+   "end": 25.4967,
    "line": "f1"
   },
   {
    "text": "said",
-   "start": 22.8483,
-   "end": 23.0483,
+   "start": 25.4967,
+   "end": 25.6967,
    "line": "f1"
   },
   {
    "text": "the",
-   "start": 23.0483,
-   "end": 23.1233,
+   "start": 25.6967,
+   "end": 25.7717,
    "line": "f1"
   },
   {
    "text": "line",
-   "start": 23.1233,
-   "end": 23.3483,
+   "start": 25.7717,
+   "end": 26.0217,
    "line": "f1"
   },
   {
    "text": "again",
-   "start": 23.3483,
-   "end": 23.6733,
+   "start": 26.0217,
+   "end": 26.3467,
    "line": "f1"
   },
   {
    "text": "and",
-   "start": 23.6733,
-   "end": 23.7983,
+   "start": 26.3467,
+   "end": 26.4717,
    "line": "f1"
   },
   {
    "text": "kept",
-   "start": 23.7983,
-   "end": 24.0983,
+   "start": 26.4717,
+   "end": 26.7717,
    "line": "f1"
   },
   {
    "text": "filming.",
-   "start": 24.0983,
-   "end": 24.5783,
+   "start": 26.7717,
+   "end": 27.2667,
    "line": "f1"
   },
   {
    "text": "She",
-   "start": 24.9333,
-   "end": 25.0683,
+   "start": 27.6333,
+   "end": 27.7883,
    "line": "f2"
   },
   {
    "text": "uploaded",
-   "start": 25.0683,
-   "end": 25.5433,
+   "start": 27.7883,
+   "end": 28.2883,
    "line": "f2"
   },
   {
    "text": "it",
-   "start": 25.5433,
-   "end": 25.6183,
+   "start": 28.2883,
+   "end": 28.3633,
    "line": "f2"
   },
   {
    "text": "to",
-   "start": 25.6583,
-   "end": 25.7433,
+   "start": 28.3633,
+   "end": 28.4883,
    "line": "f2"
   },
   {
    "text": "Cleo",
-   "start": 25.7433,
-   "end": 26.0933,
+   "start": 28.4883,
+   "end": 28.8433,
    "line": "f2"
   },
   {
    "text": "Cuts,",
-   "start": 26.0933,
-   "end": 26.5133,
+   "start": 28.8833,
+   "end": 29.3033,
    "line": "f2"
   },
   {
    "text": "and",
-   "start": 26.5733,
-   "end": 26.6683,
+   "start": 29.3683,
+   "end": 29.4633,
    "line": "f2"
   },
   {
    "text": "the",
-   "start": 26.6683,
-   "end": 26.7433,
+   "start": 29.4633,
+   "end": 29.5383,
    "line": "f2"
   },
   {
    "text": "bad",
-   "start": 26.7433,
-   "end": 27.0433,
+   "start": 29.5383,
+   "end": 29.8383,
    "line": "f2"
   },
   {
    "text": "take",
-   "start": 27.0433,
-   "end": 27.3433,
+   "start": 29.8383,
+   "end": 30.1383,
    "line": "f2"
   },
   {
    "text": "was",
-   "start": 27.3433,
-   "end": 27.4933,
+   "start": 30.1383,
+   "end": 30.2883,
    "line": "f2"
   },
   {
    "text": "gone.",
-   "start": 27.4933,
-   "end": 27.8933,
+   "start": 30.2883,
+   "end": 30.6983,
    "line": "f2"
   },
   {
    "text": "Now",
-   "start": 28.3667,
-   "end": 28.5317,
+   "start": 31.1667,
+   "end": 31.3317,
    "line": "g1"
   },
   {
    "text": "the",
-   "start": 28.5317,
-   "end": 28.6067,
+   "start": 31.3317,
+   "end": 31.4067,
    "line": "g1"
   },
   {
    "text": "whole",
-   "start": 28.6067,
-   "end": 28.7817,
+   "start": 31.4067,
+   "end": 31.5817,
    "line": "g1"
   },
   {
    "text": "town",
-   "start": 28.7817,
-   "end": 29.1067,
+   "start": 31.5817,
+   "end": 31.9067,
    "line": "g1"
   },
   {
    "text": "says",
-   "start": 29.1067,
-   "end": 29.3567,
+   "start": 31.9067,
+   "end": 32.1567,
    "line": "g1"
   },
   {
    "text": "it.",
-   "start": 29.3567,
-   "end": 29.5517,
+   "start": 32.1567,
+   "end": 32.3767,
    "line": "g1"
   }
  ]
