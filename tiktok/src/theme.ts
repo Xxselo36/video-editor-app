@@ -36,6 +36,14 @@ export const OUT = { ...clamp, easing: Easing.bezier(0.16, 1, 0.3, 1) };
 export const MOVE = { ...clamp, easing: Easing.bezier(0.77, 0, 0.175, 1) };
 export const LINEAR = clamp;
 
+export const VIDEO = { width: 1080, height: 1920, fps: 30 } as const;
+
 // Keep key content out of TikTok's own UI: caption/buttons at the bottom,
 // action rail on the right.
 export const SAFE = { top: 150, bottom: 360, side: 80 } as const;
+/** The brand tag owns the first row inside the safe area; content starts here. */
+export const CONTENT_TOP = 250;
+/** Lowest y for key content. */
+export const CONTENT_BOTTOM = VIDEO.height - SAFE.bottom;
+/** Cuts sit on a 0.5 s grid, so a 120 BPM library track added in the app lines up. */
+export const BEAT = 15;

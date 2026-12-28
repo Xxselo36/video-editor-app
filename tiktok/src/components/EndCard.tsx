@@ -1,14 +1,18 @@
 import { AbsoluteFill, interpolate, useCurrentFrame } from "remotion";
-import { Background } from "../components/Background";
-import { LogoMark } from "../components/Logo";
 import { C, FONT, OUT } from "../theme";
+import { Background } from "./Background";
+import { LogoMark } from "./Logo";
 
 type EndCardProps = {
   /** One or two short lines under the logo. */
   readonly tagline?: readonly string[];
 };
 
-/** The closing card of every video: logo, one line, cleocuts.com. */
+/**
+ * The closing card of every video: logo, one line, cleocuts.com. Complete
+ * after 22 frames, so it works at 2 s (60 frames), the length to use after
+ * a trend twist; a product demo may hold it for 3 s.
+ */
 export const EndCard: React.FC<EndCardProps> = ({
   tagline = ["Edit your videos", "by talking."],
 }) => {
@@ -29,8 +33,8 @@ export const EndCard: React.FC<EndCardProps> = ({
             display: "flex",
             alignItems: "center",
             gap: 28,
-            opacity: interpolate(frame, [8, 18], [0, 1], OUT),
-            translate: interpolate(frame, [8, 18], ["0px 12px", "0px 0px"], OUT),
+            opacity: interpolate(frame, [0, 10], [0, 1], OUT),
+            translate: interpolate(frame, [0, 10], ["0px 12px", "0px 0px"], OUT),
           }}
         >
           <LogoMark size={170} />
@@ -52,7 +56,7 @@ export const EndCard: React.FC<EndCardProps> = ({
             lineHeight: 1.15,
             letterSpacing: "-0.02em",
             textAlign: "center",
-            opacity: interpolate(frame, [20, 30], [0, 1], OUT),
+            opacity: interpolate(frame, [6, 16], [0, 1], OUT),
           }}
         >
           {tagline.map((line) => (
@@ -69,8 +73,8 @@ export const EndCard: React.FC<EndCardProps> = ({
             color: "#fff",
             fontSize: 72,
             letterSpacing: "-0.02em",
-            opacity: interpolate(frame, [32, 42], [0, 1], OUT),
-            translate: interpolate(frame, [32, 42], ["0px 12px", "0px 0px"], OUT),
+            opacity: interpolate(frame, [12, 22], [0, 1], OUT),
+            translate: interpolate(frame, [12, 22], ["0px 12px", "0px 0px"], OUT),
           }}
         >
           cleocuts.com

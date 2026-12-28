@@ -1,7 +1,8 @@
 import { AbsoluteFill, interpolate, useCurrentFrame } from "remotion";
-import { Background } from "../components/Background";
-import { CommandChip } from "../components/CommandChip";
-import { C, FONT, OUT } from "../theme";
+import { Background } from "../../components/Background";
+import { CommandChip } from "../../components/CommandChip";
+import { Sfx } from "../../components/Sfx";
+import { C, FONT, OUT } from "../../theme";
 
 export const Hook: React.FC = () => {
   const frame = useCurrentFrame();
@@ -53,6 +54,7 @@ export const Hook: React.FC = () => {
           }}
         />
       </AbsoluteFill>
+      <Sfx name="pop" at={30} />
     </AbsoluteFill>
   );
 };

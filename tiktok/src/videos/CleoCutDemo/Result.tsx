@@ -1,14 +1,14 @@
-import { Video } from "@remotion/media";
 import {
   AbsoluteFill,
   interpolate,
-  staticFile,
   useCurrentFrame,
   useVideoConfig,
 } from "remotion";
-import { Background } from "../components/Background";
-import { Phone, PHONE } from "../components/Phone";
-import { C, CAPTION_FONT, FONT, LINEAR, OUT, SAFE } from "../theme";
+import { Background } from "../../components/Background";
+import { Creator } from "../../components/Creator";
+import { Phone } from "../../components/Phone";
+import { Sfx } from "../../components/Sfx";
+import { C, CAPTION_FONT, CONTENT_TOP, FONT, LINEAR, OUT, SAFE } from "../../theme";
 
 // Caption line in the phone + the matching benefit under it, one at a time.
 const BEATS = [
@@ -17,11 +17,11 @@ const BEATS = [
   { from: 88, caption: ["BEFORE", "POSTING"], benefit: "Captions: on" },
 ] as const;
 const BEAT_LENGTH = 38;
-const PHONE_TOP = 330;
+const PHONE = { width: 560, height: 996, top: CONTENT_TOP + 140 };
 
 export const Result: React.FC = () => {
   const frame = useCurrentFrame();
-  const { fps, durationInFrames } = useVideoConfig();
+  const { durationInFrames } = useVideoConfig();
 
   return (
     <AbsoluteFill style={{ fontFamily: FONT, fontWeight: 700 }}>
@@ -30,7 +30,7 @@ export const Result: React.FC = () => {
       <div
         style={{
           position: "absolute",
-          top: SAFE.top,
+          top: CONTENT_TOP,
           left: SAFE.side,
           right: SAFE.side,
           textAlign: "center",
@@ -44,15 +44,8 @@ export const Result: React.FC = () => {
         Upload. Get this back.
       </div>
 
-      <Phone style={{ top: PHONE_TOP }}>
-        <Video
-          name="Finished video"
-          src={staticFile("video/hero.mp4")}
-          muted
-          premountFor={fps}
-          objectFit="cover"
-          style={{ position: "absolute", width: "100%", height: "100%" }}
-        />
+      <Phone width={PHONE.width} top={PHONE.top}>
+        <Creator tone="graded" />
         {BEATS.map((b, bi) => {
           const last = bi === BEATS.length - 1;
           const end = last ? durationInFrames : b.from + BEAT_LENGTH;
@@ -67,10 +60,10 @@ export const Result: React.FC = () => {
                 justifyContent: "center",
                 gap: "0px 22px",
                 // A line that is too wide for the phone wraps to two.
-                padding: "0 36px 190px",
+                padding: "0 34px 170px",
                 fontFamily: CAPTION_FONT,
                 fontWeight: 400,
-                fontSize: 104,
+                fontSize: 98,
                 lineHeight: 1,
                 WebkitTextStroke: "10px #000",
                 paintOrder: "stroke fill",
@@ -107,7 +100,7 @@ export const Result: React.FC = () => {
             key={b.benefit}
             style={{
               position: "absolute",
-              top: PHONE_TOP + PHONE.height + 48,
+              top: PHONE.top + PHONE.height + 44,
               left: 0,
               right: 0,
               display: "flex",
@@ -159,6 +152,10 @@ export const Result: React.FC = () => {
           </div>
         );
       })}
+
+      <Sfx name="pop-soft" at={12} volume={0.4} />
+      <Sfx name="pop-soft" at={50} volume={0.4} />
+      <Sfx name="pop-soft" at={88} volume={0.4} />
     </AbsoluteFill>
   );
 };

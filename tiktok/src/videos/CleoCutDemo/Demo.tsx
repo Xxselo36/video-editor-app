@@ -1,16 +1,16 @@
-import { Video } from "@remotion/media";
 import {
   AbsoluteFill,
   interpolate,
   random,
-  staticFile,
   useCurrentFrame,
   useVideoConfig,
 } from "remotion";
-import { Background } from "../components/Background";
-import { CommandChip } from "../components/CommandChip";
-import { Phone, PHONE } from "../components/Phone";
-import { C, FONT, LINEAR, MOVE, OUT, SAFE } from "../theme";
+import { Background } from "../../components/Background";
+import { CommandChip } from "../../components/CommandChip";
+import { Creator } from "../../components/Creator";
+import { Phone } from "../../components/Phone";
+import { Sfx } from "../../components/Sfx";
+import { C, CONTENT_TOP, FONT, LINEAR, MOVE, OUT, SAFE, VIDEO } from "../../theme";
 
 type Take = {
   readonly from: number; // take starts (frames)
@@ -57,8 +57,8 @@ const TAKES: readonly Take[] = [
   },
 ];
 
-const PHONE_TOP = 330;
-const TAPE = { top: PHONE_TOP + PHONE.height + 44, height: 104, width: 920 };
+const PHONE = { width: 560, height: 996, top: CONTENT_TOP + 140 };
+const TAPE = { top: PHONE.top + PHONE.height + 40, height: 104, width: 920 };
 const CHIP_HOLD = 24;
 
 const Waveform: React.FC<{ seed: string; color: string }> = ({ seed, color }) => (
@@ -103,7 +103,7 @@ export const Demo: React.FC = () => {
       <div
         style={{
           position: "absolute",
-          top: SAFE.top,
+          top: CONTENT_TOP,
           left: SAFE.side,
           right: SAFE.side,
           textAlign: "center",
@@ -121,27 +121,21 @@ export const Demo: React.FC = () => {
       </div>
 
       <Phone
+        width={PHONE.width}
+        top={PHONE.top}
         glow={chipOn ? active.color : undefined}
         style={{
-          top: PHONE_TOP,
           translate: interpolate(frame, [0, 14], ["0px 40px", "0px 0px"], OUT),
         }}
       >
-        <Video
-          name="Raw take"
-          src={staticFile("video/hero-raw.mp4")}
-          muted
-          premountFor={fps}
-          objectFit="cover"
-          style={{ position: "absolute", width: "100%", height: "100%" }}
-        />
+        <Creator talking={!chipOn} />
 
         {/* Camera chrome */}
         <div
           style={{
             position: "absolute",
-            top: 36,
-            left: 36,
+            top: 34,
+            left: 34,
             display: "flex",
             alignItems: "center",
             gap: 14,
@@ -169,17 +163,17 @@ export const Demo: React.FC = () => {
         <div
           style={{
             position: "absolute",
-            left: 32,
-            right: 32,
-            bottom: 60,
-            minHeight: 190,
+            left: 30,
+            right: 30,
+            bottom: 56,
+            minHeight: 180,
             display: "flex",
             flexWrap: "wrap",
             alignContent: "flex-end",
             justifyContent: "center",
-            gap: "4px 14px",
+            gap: "4px 13px",
             color: "#fff",
-            fontSize: 50,
+            fontSize: 47,
             lineHeight: 1.15,
             textShadow: "0 3px 16px rgba(0,0,0,0.9)",
             opacity: interpolate(
@@ -212,13 +206,13 @@ export const Demo: React.FC = () => {
           style={{
             alignItems: "center",
             justifyContent: "flex-end",
-            paddingBottom: 90,
+            paddingBottom: 84,
           }}
         >
           <CommandChip
             command={active.command}
             color={active.color}
-            fontSize={68}
+            fontSize={62}
             style={{
               opacity:
                 interpolate(frame, [active.cmdAt, active.cmdAt + 5], [0, 1], OUT) *
@@ -244,7 +238,7 @@ export const Demo: React.FC = () => {
         style={{
           position: "absolute",
           top: TAPE.top,
-          left: (1080 - TAPE.width) / 2,
+          left: (VIDEO.width - TAPE.width) / 2,
           width: TAPE.width,
           height: TAPE.height,
           borderRadius: 28,
@@ -311,6 +305,12 @@ export const Demo: React.FC = () => {
           }}
         />
       </div>
+
+      <Sfx name="pop" at={78} />
+      <Sfx name="close" at={90} volume={0.4} />
+      <Sfx name="pop" at={166} />
+      <Sfx name="confirm" at={172} volume={0.35} />
+      <Sfx name="pop" at={232} />
     </AbsoluteFill>
   );
 };
