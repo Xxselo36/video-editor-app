@@ -27,3 +27,5 @@ if (fs.existsSync(browsers)) {
     }
   }
 }
+// 3D scenes render with software WebGL, so no graphics card is needed.
+Config.setChromiumOpenGlRenderer("swangle");
