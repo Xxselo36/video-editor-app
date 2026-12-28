@@ -529,6 +529,17 @@ def get_ffprobe_path() -> str:
     return ffprobe_name
 
 
+# The sound of the previews and the exports. ffmpeg's own AAC encoder
+# joins left and right in the highs to save bits (intensity stereo) and
+# puts noise in their place (perceptual noise substitution): the preview's
+# "s" and air were made up, "the sound is different" (the owner, Dec 28).
+# Without both, at 256k, the fast coder is closer to the recording than
+# the slow one (measured by band, 4-12 kHz: 23-28 dB of error below the
+# sound, was 1-9 dB in previews, 20-26 in exports) and quicker.
+AAC_CLEAN = ("-c:a", "aac", "-aac_coder", "fast", "-aac_is", "0",
+             "-aac_pns", "0", "-b:a", "256k")
+
+
 # The most an export's picture takes: Mbit/s for 1080x1920 at 30 fps, and
 # in step with its pixels and (by the root: frames twice as often differ
 # less) its frame rate. A grainy phone video in a dim room took 20 and
