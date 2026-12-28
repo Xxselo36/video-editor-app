@@ -1,0 +1,243 @@
+{
+ "voice": "af_heart",
+ "speed": 0.95,
+ "duration": 13.7333,
+ "lines": [
+  {
+   "id": "l1",
+   "text": "In this town, every mistake you make on camera stays behind as a ghost.",
+   "start": 0.0333,
+   "end": 4.4583
+  },
+  {
+   "id": "l2",
+   "text": "Everyone's street gets uncomfortably crowded.",
+   "start": 4.8333,
+   "end": 7.3733
+  },
+  {
+   "id": "l3",
+   "text": "But hers was empty.",
+   "start": 7.7333,
+   "end": 8.8783
+  },
+  {
+   "id": "l4",
+   "text": "And she said two words.",
+   "start": 9.2,
+   "end": 10.48
+  },
+  {
+   "id": "l5",
+   "text": "Cleo cut.",
+   "start": 11.2,
+   "end": 11.945
+  },
+  {
+   "id": "l6",
+   "text": "It was gone.",
+   "start": 12.5667,
+   "end": 13.3217
+  }
+ ],
+ "words": [
+  {
+   "text": "In",
+   "start": 0.0333,
+   "end": 0.1333,
+   "line": "l1"
+  },
+  {
+   "text": "this",
+   "start": 0.1333,
+   "end": 0.3583,
+   "line": "l1"
+  },
+  {
+   "text": "town,",
+   "start": 0.3583,
+   "end": 0.8283,
+   "line": "l1"
+  },
+  {
+   "text": "every",
+   "start": 1.1483,
+   "end": 1.4083,
+   "line": "l1"
+  },
+  {
+   "text": "mistake",
+   "start": 1.4083,
+   "end": 1.9083,
+   "line": "l1"
+  },
+  {
+   "text": "you",
+   "start": 1.9083,
+   "end": 2.0083,
+   "line": "l1"
+  },
+  {
+   "text": "make",
+   "start": 2.0083,
+   "end": 2.1833,
+   "line": "l1"
+  },
+  {
+   "text": "on",
+   "start": 2.1833,
+   "end": 2.3583,
+   "line": "l1"
+  },
+  {
+   "text": "camera",
+   "start": 2.3583,
+   "end": 2.8083,
+   "line": "l1"
+  },
+  {
+   "text": "stays",
+   "start": 2.9633,
+   "end": 3.2983,
+   "line": "l1"
+  },
+  {
+   "text": "behind",
+   "start": 3.3433,
+   "end": 3.7833,
+   "line": "l1"
+  },
+  {
+   "text": "as",
+   "start": 3.7833,
+   "end": 3.9083,
+   "line": "l1"
+  },
+  {
+   "text": "a",
+   "start": 3.9083,
+   "end": 3.9583,
+   "line": "l1"
+  },
+  {
+   "text": "ghost.",
+   "start": 3.9583,
+   "end": 4.4583,
+   "line": "l1"
+  },
+  {
+   "text": "Everyone's",
+   "start": 4.8333,
+   "end": 5.2883,
+   "line": "l2"
+  },
+  {
+   "text": "street",
+   "start": 5.2883,
+   "end": 5.6583,
+   "line": "l2"
+  },
+  {
+   "text": "gets",
+   "start": 5.8733,
+   "end": 6.0883,
+   "line": "l2"
+  },
+  {
+   "text": "uncomfortably",
+   "start": 6.0883,
+   "end": 6.8633,
+   "line": "l2"
+  },
+  {
+   "text": "crowded.",
+   "start": 6.8633,
+   "end": 7.3733,
+   "line": "l2"
+  },
+  {
+   "text": "But",
+   "start": 7.7333,
+   "end": 7.8133,
+   "line": "l3"
+  },
+  {
+   "text": "hers",
+   "start": 7.8133,
+   "end": 8.1133,
+   "line": "l3"
+  },
+  {
+   "text": "was",
+   "start": 8.1133,
+   "end": 8.2633,
+   "line": "l3"
+  },
+  {
+   "text": "empty.",
+   "start": 8.2633,
+   "end": 8.8783,
+   "line": "l3"
+  },
+  {
+   "text": "And",
+   "start": 9.2,
+   "end": 9.31,
+   "line": "l4"
+  },
+  {
+   "text": "she",
+   "start": 9.31,
+   "end": 9.435,
+   "line": "l4"
+  },
+  {
+   "text": "said",
+   "start": 9.435,
+   "end": 9.685,
+   "line": "l4"
+  },
+  {
+   "text": "two",
+   "start": 9.685,
+   "end": 9.935,
+   "line": "l4"
+  },
+  {
+   "text": "words.",
+   "start": 9.935,
+   "end": 10.48,
+   "line": "l4"
+  },
+  {
+   "text": "Cleo",
+   "start": 11.2,
+   "end": 11.51,
+   "line": "l5"
+  },
+  {
+   "text": "cut.",
+   "start": 11.51,
+   "end": 11.945,
+   "line": "l5"
+  },
+  {
+   "text": "It",
+   "start": 12.5667,
+   "end": 12.6617,
+   "line": "l6"
+  },
+  {
+   "text": "was",
+   "start": 12.6617,
+   "end": 12.8117,
+   "line": "l6"
+  },
+  {
+   "text": "gone.",
+   "start": 12.8117,
+   "end": 13.3217,
+   "line": "l6"
+  }
+ ]
+}

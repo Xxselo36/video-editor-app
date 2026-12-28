@@ -1,0 +1,12 @@
+{
+  "voice": "af_heart",
+  "speed": 0.95,
+  "lines": [
+    { "id": "l1", "text": "In this town, every mistake you make on camera stays behind as a ghost.", "pause": 0.35 },
+    { "id": "l2", "text": "Everyone's street gets uncomfortably crowded.", "pause": 0.35 },
+    { "id": "l3", "text": "But hers was empty.", "pause": 0.3 },
+    { "id": "l4", "text": "And she said two words.", "pause": 0.7 },
+    { "id": "l5", "text": "Cleo cut.", "pause": 0.6 },
+    { "id": "l6", "text": "It was gone.", "pause": 0.4 }
+  ]
+}
