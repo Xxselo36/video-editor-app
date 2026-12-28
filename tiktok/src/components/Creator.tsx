@@ -57,8 +57,8 @@ export const Creator: React.FC<{
         />
         {/* Neck and head */}
         <g transform={`translate(${sway} ${bob}) rotate(${tilt} 300 760)`}>
-          <rect x="252" y="660" width="96" height="150" rx="40" fill={`url(#${id}f)`} />
-          <ellipse cx="300" cy="540" rx="132" ry="156" fill={`url(#${id}f)`} />
+          <rect x="250" y="690" width="100" height="120" rx="40" fill={`url(#${id}f)`} />
+          <ellipse cx="300" cy="588" rx="128" ry="140" fill={`url(#${id}f)`} />
         </g>
       </svg>
     </AbsoluteFill>

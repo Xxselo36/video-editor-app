@@ -3,6 +3,10 @@
 //
 //   node scripts/frames.mjs <CompositionId> [--count=12 | --frames=0,30,60]
 //                           [--from=0 --to=last] [--scale=0.25] [--cols=6] [--out=<dir>]
+//                           [--entry=src/index.ts]
+//
+// --entry takes another file that calls registerRoot(), to render one video
+// without bundling the others.
 //
 // Prints the path of the sheet and which frame each tile shows.
 import { bundle } from "@remotion/bundler";
@@ -32,7 +36,7 @@ const out = path.resolve(opt.out ?? path.join(os.tmpdir(), `frames-${id}-${proce
 fs.mkdirSync(out, { recursive: true });
 
 const serveUrl = await bundle({
-  entryPoint: path.join(root, "src/index.ts"),
+  entryPoint: path.resolve(root, opt.entry ?? "src/index.ts"),
   publicDir: path.join(root, "public"),
 });
 const browserExecutable = findBrowser();
