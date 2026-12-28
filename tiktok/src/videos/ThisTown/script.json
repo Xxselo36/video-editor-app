@@ -1,86 +1,21 @@
-{
- "voice": "am_fenrir",
- "speed": 1.03,
- "lines": [
-  {
-   "id": "a1",
-   "text": "In this town, everyone makes videos.",
-   "pause": 0.35
-  },
-  {
-   "id": "b1",
-   "text": "The baker films his bread every morning.",
-   "pause": 0.3
-  },
-  {
-   "id": "b2",
-   "text": "But he trips over his words, so he starts again.",
-   "pause": 0.3
-  },
-  {
-   "id": "b3",
-   "text": "And again.",
-   "pause": 0.3
-  },
-  {
-   "id": "b3b",
-   "text": "And again.",
-   "pause": 0.3
-  },
-  {
-   "id": "b3c",
-   "text": "And again!",
-   "pause": 0.5
-  },
-  {
-   "id": "b4",
-   "text": "Then he sits up all night, cutting out every bad take by hand.",
-   "pause": 0.4
-  },
-  {
-   "id": "c1",
-   "text": "The woman across the street posts every single day.",
-   "pause": 0.3
-  },
-  {
-   "id": "c2",
-   "text": "And her lights go out early.",
-   "pause": 0.4
-  },
-  {
-   "id": "d1",
-   "text": "Last night, I asked her how.",
-   "pause": 0.3
-  },
-  {
-   "id": "d2",
-   "text": "She showed me.",
-   "pause": 0.35
-  },
-  {
-   "id": "d3",
-   "text": "She messed up a line, and she just said two words.",
-   "pause": 0.55
-  },
-  {
-   "id": "e1",
-   "text": "Cleo cut.",
-   "pause": 0.6
-  },
-  {
-   "id": "f1",
-   "text": "Then she said the line again and kept filming.",
-   "pause": 0.35
-  },
-  {
-   "id": "f2",
-   "text": "She uploaded it to Cleo Cuts, and the bad take was gone.",
-   "pause": 0.45
-  },
-  {
-   "id": "g1",
-   "text": "Now the whole town says it.",
-   "pause": 0.4
-  }
- ]
-}
+{"voice": "chatterbox-default", "speed": 1, "lines": [
+ {"id": "a1", "text": "In this town, everyone makes videos.", "pause": 0.2},
+ {"id": "a2", "text": "And everyone hates editing them.", "pause": 0.3},
+ {"id": "b1", "text": "The baker films his bread every morning.", "pause": 0.2},
+ {"id": "b2", "text": "But he trips over his words.", "pause": 0.15},
+ {"id": "b2b", "text": "So he starts again.", "pause": 0.2},
+ {"id": "b3", "text": "And again.", "pause": 0.2},
+ {"id": "b3b", "text": "And again!", "pause": 0.2},
+ {"id": "b3c", "text": "And again!", "pause": 0.35},
+ {"id": "b4", "text": "Then he's up all night, cutting out every bad take by hand.", "pause": 0.35},
+ {"id": "c1", "text": "But the woman across the street?", "pause": 0.15},
+ {"id": "c2", "text": "She posts every single day!", "pause": 0.3},
+ {"id": "d1", "text": "So I asked her how.", "pause": 0.2},
+ {"id": "d2", "text": "She laughed.", "pause": 0.2},
+ {"id": "d3", "text": "I just talk to Cleo.", "pause": 0.35},
+ {"id": "d4", "text": "She messed up a line, and said two words.", "pause": 0.45},
+ {"id": "e1", "text": "Cleo cut.", "pause": 0.45},
+ {"id": "f1", "text": "Then she said the line again, and kept going.", "pause": 0.3},
+ {"id": "f2", "text": "She uploaded it to Cleo Cuts, and Cleo had cut the bad take out.", "pause": 0.35},
+ {"id": "g1", "text": "Now the whole town talks to Cleo.", "pause": 0.4}
+]}
