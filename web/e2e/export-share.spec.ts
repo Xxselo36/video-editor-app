@@ -145,11 +145,40 @@ test.describe("Exported: Share on phones, the platform row on a computer", V2, (
         await openVorschau(page, land.id);
         await expect(vorschau(page)).toHaveAttribute("data-state", "done");
         await expect(page.locator("#preview-save")).toHaveText("Download");
+        await expect(page.getByTestId("done-files-hint")).toContainText("open the Files app");
         await appRow(page, "");
         await expect(page.getByTestId("done-copy-post")).toHaveCount(0);
         await expect(page.getByTestId("done-ai-text")).toHaveCount(0);
       },
     );
+  });
+
+  test.describe(() => {
+    test.use({ userAgent: IPHONE_UA });
+    test("iPhone: a page that went down in the share sheet offers the download, not the same again", async ({ page, stub }, info) => {
+      test.skip(info.project.name !== "pixel7", "phones only");
+      await fakeShareSheet(page);
+      await tapStillActive(page, true);
+      // The share sheet that never answers; the page is loaded again without a pagehide it could hear.
+      await page.addInitScript(() => {
+        Object.defineProperty(navigator, "share", { configurable: true, value: () => new Promise(() => {}) });
+        window.addEventListener("pagehide", (e) => e.stopImmediatePropagation(), true);
+      });
+      const job = await stub.seed("done");
+      await openVorschau(page, job.id);
+      await page.getByTestId("done-share").click();
+      await expect.poll(() => page.evaluate(() => localStorage.getItem("cleocuts.share.trying"))).toContain(job.id);
+      for (let i = 0; i < 2; i++) {
+        await page.reload();
+        await expect(vorschau(page)).toHaveAttribute("data-state", "done");
+        await expect(page.locator("#preview-save")).toHaveText("Download");
+        await expect(page.getByTestId("done-files-hint")).toBeVisible();
+      }
+      // Another export is tried again.
+      const next = await stub.seed("done");
+      await openVorschau(page, next.id);
+      await expect(page.getByTestId("done-share")).toHaveText("Save to Photos");
+    });
   });
 
   test.describe(() => {

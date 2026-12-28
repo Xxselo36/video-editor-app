@@ -50,7 +50,8 @@ Worker side (pipeline.render_to_dir with captions=spec):
   measurement (review D10) → AAC 256 kb/s.
 - Video: `overlay=0:{band top}:alpha=premultiplied` of the caption
   layer, x264 veryfast crf 17 (CLEO_V2_X264_PRESET / CLEO_V2_CRF), at most
-  10 Mbit/s for 1080p30 (CLEO_EXPORT_MAX_MBIT).
+  10 Mbit/s for 1080p30 (CLEO_EXPORT_MAX_MBIT), less for a video that
+  would not fit an iPhone's share sheet then (export_rate_cap).
 - The primary only; thumbnail, extra formats and hook clips are made
   from it by render_to_dir as before.
 """
@@ -966,12 +967,13 @@ def _fetch_fonts(spec: dict[str, Any], work: Path,
     return out
 
 
-def _encoder_args(size: tuple[int, int], fps: float) -> list[str]:
+def _encoder_args(size: tuple[int, int], fps: float,
+                  seconds: float | None = None) -> list[str]:
     from src.ffmpeg_utils import BT709_TV_ARGS, export_rate_cap
     return ["-c:v", "libx264",
             "-preset", os.environ.get("CLEO_V2_X264_PRESET", "veryfast"),
             "-crf", os.environ.get("CLEO_V2_CRF", "17"),
-            *export_rate_cap(*size, fps),
+            *export_rate_cap(*size, fps, seconds),
             *BT709_TV_ARGS]
 
 
@@ -1089,7 +1091,8 @@ def render_primary(
     cmd += ["-map", "[vout]"]
     if audio:
         cmd += ["-map", "[aout]", "-c:a", "aac", "-b:a", AUDIO_BITRATE]
-    cmd += [*_encoder_args(size, float(Fraction(src["rate"]))), *_ffmpeg_threads(), "-r", src["rate"],
+    fps = float(Fraction(src["rate"]))
+    cmd += [*_encoder_args(size, fps, frames / fps), *_ffmpeg_threads(), "-r", src["rate"],
             "-movflags", "+faststart", out_path]
     timeout = float(os.environ.get("CLEO_V2_TIMEOUT_S") or 1800)
     if progress:

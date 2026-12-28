@@ -631,6 +631,7 @@ export const hiApp: Partial<Record<AppKey, string>> = {
   "app.done.saveAgain": "फिर से सेव करें",
   "app.done.saveOrShare": "सेव या शेयर करें",
   "app.done.photosHint": "खुलने वाले मेन्यू में \"वीडियो सहेजें\" पर टैप करें।",
+  "app.done.filesHint": "फ़ोटो में लाने के लिए: डाउनलोड के बाद फ़ाइलें ऐप खोलें और डाउनलोड में जाएँ। अपने वीडियो पर टैप करें, फिर शेयर आइकन पर, फिर \"वीडियो सहेजें\" पर।",
   "app.done.tapAgainSave": "तैयार है। सेव करने के लिए फिर से टैप करें।",
   "app.done.post": "पोस्ट करें",
   "app.done.change": "बदलाव करें",

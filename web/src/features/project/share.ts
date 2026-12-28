@@ -17,11 +17,11 @@
 import { apiFetch } from "@/lib/api";
 import { isIOS, type NavigatorLike } from "@/features/start/ios";
 
-/** WebKit (every iOS browser) shares a file of any size: this cap is
- *  the page's memory (the file is held as a Blob until the tap). Over
- *  250 MB only once asked for, and not again on a device whose page went
- *  down with one (done/useShareFile PREFETCH_MAX_BYTES, noteBigTry). */
-export const SHARE_MAX_BYTES = 640 * 1024 * 1024;
+/** WebKit (every iOS browser) shares a file of any size, but reads all of
+ *  it into the page's memory for that, and copies it (ShareDataReader): at
+ *  about 280 MB the owner's iPhone ended the page (Dec 28). Exports of up
+ *  to about four minutes are made to fit (src/ffmpeg_utils EXPORT_FIT_MB). */
+export const SHARE_MAX_BYTES = 140 * 1024 * 1024;
 /** Chromium (Android, ChromeOS, Windows) shares at most 50 MiB of files
  *  and refuses more with NotAllowedError, from a real tap too, while
  *  canShare() says yes (navigator_share.cc kMaxSharedFileBytes). */

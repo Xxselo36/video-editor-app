@@ -631,6 +631,7 @@ export const nlApp: Partial<Record<AppKey, string>> = {
   "app.done.saveAgain": "Opnieuw bewaren",
   "app.done.saveOrShare": "Bewaren of delen",
   "app.done.photosHint": "Tik in het menu dat opent op “Bewaar video”.",
+  "app.done.filesHint": "Zo komt hij in Foto’s: open na het downloaden de app Bestanden en ga naar Downloads. Tik op je video, dan op het deelsymbool en op “Bewaar video”.",
   "app.done.tapAgainSave": "Klaar. Tik nog eens om hem te bewaren.",
   "app.done.post": "Plaatsen",
   "app.done.change": "Wijzigen",

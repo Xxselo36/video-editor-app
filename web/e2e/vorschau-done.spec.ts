@@ -826,7 +826,7 @@ function doneTests(store: Store) {
   test.describe("an iPhone's file over 50 MiB", () => {
     test.use({ userAgent: IPHONE_UA });
 
-    test("still Share: WebKit has no such limit (the cap is 640 MB there)", async ({ page, stub }, info) => {
+    test("still Share: WebKit has no such limit (the cap is 140 MB there)", async ({ page, stub }, info) => {
       test.skip(info.project.name !== "pixel7", "phones only");
       await storageOf(stub, store);
       await fakeShareSheet(page);

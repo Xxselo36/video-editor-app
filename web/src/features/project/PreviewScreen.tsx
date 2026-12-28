@@ -578,7 +578,7 @@ export default function PreviewScreen({
   };
 
   // Sharing the export (D21): the share sheet on a phone or tablet whose
-  // browser can share the file (iOS up to 640 MB, else 50 MiB). An
+  // browser can share the file (iOS up to 140 MB, else 50 MiB). An
   // export finished during the visit is fetched ahead, at low priority,
   // once the frame has its picture (ExportedVideo onPicture) or
   // PICTURE_WAIT_MS after done, whichever comes first, and never while
@@ -1045,6 +1045,12 @@ export default function PreviewScreen({
           {sharing && ios && !share.late && !saved && (
             <p className={s.stepNote} data-testid="done-photos-hint">
               {t("app.done.photosHint")}
+            </p>
+          )}
+          {/* No share sheet for this one: a download goes to Files. */}
+          {ios && !sharing && (
+            <p className={s.stepNote} data-testid="done-files-hint">
+              {t("app.done.filesHint")}
             </p>
           )}
           <div className={s.status} role="status">

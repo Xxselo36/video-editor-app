@@ -631,6 +631,7 @@ export const deApp: Partial<Record<AppKey, string>> = {
   "app.done.saveAgain": "Nochmal speichern",
   "app.done.saveOrShare": "Speichern oder teilen",
   "app.done.photosHint": "Tipp im Menü, das sich öffnet, auf „Video sichern“.",
+  "app.done.filesHint": "So kommt es in „Fotos“: Öffne nach dem Herunterladen die App „Dateien“ und dort „Downloads“. Tipp auf dein Video, dann auf das Teilen-Symbol und auf „Video sichern“.",
   "app.done.tapAgainSave": "Bereit. Tipp nochmal, um es zu sichern.",
   "app.done.post": "Posten",
   "app.done.change": "Ändern",

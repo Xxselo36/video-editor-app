@@ -631,6 +631,7 @@ export const trApp: Partial<Record<AppKey, string>> = {
   "app.done.saveAgain": "Tekrar kaydet",
   "app.done.saveOrShare": "Kaydet veya paylaş",
   "app.done.photosHint": "Açılan menüde \"Videoyu Kaydet\"e dokun.",
+  "app.done.filesHint": "Fotoğraflar'a almak için: indirdikten sonra Dosyalar uygulamasında İndirilenler'i aç. Videona, paylaş simgesine, sonra \"Videoyu Kaydet\"e dokun.",
   "app.done.tapAgainSave": "Hazır. Kaydetmek için tekrar dokun.",
   "app.done.post": "Paylaş",
   "app.done.change": "Değiştir",

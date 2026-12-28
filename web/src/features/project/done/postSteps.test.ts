@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { nextStep } from "./PostSteps";
-import { noteBigTry, readBigTry } from "./useShareFile";
+import { noteTry, wentDownWith } from "./useShareFile";
 
 describe("nextStep: which of the three has the violet button", () => {
   it("save, then copy, then post; no text to copy: straight to posting", () => {
@@ -12,27 +12,30 @@ describe("nextStep: which of the three has the violet button", () => {
   });
 });
 
-describe("a big file in the page's memory", () => {
+describe("the note of a share the page went down with", () => {
   afterEach(() => vi.unstubAllGlobals());
-  it("is noted while held: only a page that went down with it finds the note", () => {
+  it("stays only when nothing took it back: no outcome, no pagehide", () => {
     const kept = new Map<string, string>();
     const on = new Map<string, () => void>();
-    vi.stubGlobal("sessionStorage", {
+    vi.stubGlobal("localStorage", {
       getItem: (k: string) => kept.get(k) ?? null,
       setItem: (k: string, v: string) => void kept.set(k, v),
       removeItem: (k: string) => void kept.delete(k),
     });
     vi.stubGlobal("window", {
       addEventListener: (type: string, f: () => void) => void on.set(type, f),
-      removeEventListener: (type: string) => void on.delete(type),
+      removeEventListener: (type: string) => on.delete(type),
     });
-    // left or reloaded: pagehide takes the note back
-    noteBigTry("job:1:primary");
+    // the sheet closed
+    noteTry("job:1:primary")();
+    expect(wentDownWith()).toBeNull();
+    // left or reloaded meanwhile
+    noteTry("job:1:primary");
     on.get("pagehide")!();
-    expect(readBigTry()).toBeNull();
-    // ended by iOS: no pagehide; read once
-    noteBigTry("job:1:primary");
-    expect(readBigTry()).toBe("job:1:primary");
-    expect(readBigTry()).toBeNull();
+    expect(wentDownWith()).toBeNull();
+    // the page went down: found again and again, not used up by reading
+    noteTry("job:1:primary");
+    expect(wentDownWith()).toBe("job:1:primary");
+    expect(wentDownWith()).toBe("job:1:primary");
   });
 });

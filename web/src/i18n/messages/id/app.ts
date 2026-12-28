@@ -631,6 +631,7 @@ export const idApp: Partial<Record<AppKey, string>> = {
   "app.done.saveAgain": "Simpan lagi",
   "app.done.saveOrShare": "Simpan atau bagikan",
   "app.done.photosHint": "Di menu yang terbuka, ketuk \"Simpan Video\".",
+  "app.done.filesHint": "Agar masuk ke Foto: setelah diunduh, buka app File lalu Unduhan. Ketuk videomu, lalu ikon bagikan, lalu \"Simpan Video\".",
   "app.done.tapAgainSave": "Siap. Ketuk lagi untuk menyimpannya.",
   "app.done.post": "Posting",
   "app.done.change": "Ubah",
