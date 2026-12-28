@@ -1379,6 +1379,13 @@ def _normalize_orientation(
     vf = _normalize_vf(scale_filter, is_hdr, to_tv)
     cut = ["-t", f"{max_seconds:.3f}"] if max_seconds else []
     cfr = ["-fps_mode", "cfr", "-r", cfr_rate] if cfr_rate else _CFR_OWN_RATE
+    if cfr_rate:
+        # The frame nearest to each moment of the new rate. -fps_mode cfr
+        # alone repeats or drops one only once it is more than a frame
+        # off: a phone's wobbling recording ran up to 50 ms behind its
+        # sound (the lips, the owner's report of Dec 28), now at most
+        # half a frame either way. It still fills a late first frame.
+        vf += f",fps=fps={cfr_rate}:round=near"
 
     step = 1
     if proxy_path and cfr_rate:
