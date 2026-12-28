@@ -3,10 +3,12 @@
 //
 //   node scripts/frames.mjs <CompositionId> [--count=12 | --frames=0,30,60]
 //                           [--from=0 --to=last] [--scale=0.25] [--cols=6] [--out=<dir>]
-//                           [--entry=src/index.ts]
+//                           [--entry=src/index.ts] [--gl=swangle]
 //
 // --entry takes another file that calls registerRoot(), to render one video
 // without bundling the others.
+// --gl picks Chrome's OpenGL backend. The default, swangle, renders WebGL
+// (the 3D scenes) on a machine without a graphics card.
 //
 // Prints the path of the sheet and which frame each tile shows.
 import { bundle } from "@remotion/bundler";
@@ -40,8 +42,9 @@ const serveUrl = await bundle({
   publicDir: path.join(root, "public"),
 });
 const browserExecutable = findBrowser();
-const browser = await openBrowser("chrome", { browserExecutable });
-const composition = await selectComposition({ serveUrl, id, puppeteerInstance: browser });
+const chromiumOptions = { gl: opt.gl ?? "swangle" };
+const browser = await openBrowser("chrome", { browserExecutable, chromiumOptions });
+const composition = await selectComposition({ serveUrl, id, puppeteerInstance: browser, chromiumOptions });
 
 const last = composition.durationInFrames - 1;
 let frames;
@@ -57,6 +60,7 @@ frames = [...new Set(frames.filter((f) => f >= 0 && f <= last))];
 
 const font = path.join(root, "public/fonts/InterDisplay-Bold.ttf").replace(/:/g, "\\:");
 const tiles = [];
+const started = Date.now();
 for (const [i, frame] of frames.entries()) {
   const raw = path.join(out, `raw-${String(i).padStart(3, "0")}.jpg`);
   const tile = path.join(out, `tile-${String(i).padStart(3, "0")}.jpg`);
@@ -68,6 +72,7 @@ for (const [i, frame] of frames.entries()) {
     imageFormat: "jpeg",
     scale,
     puppeteerInstance: browser,
+    chromiumOptions,
   });
   const seconds = (frame / composition.fps).toFixed(1);
   execFileSync("ffmpeg", [
@@ -78,6 +83,7 @@ for (const [i, frame] of frames.entries()) {
   fs.rmSync(raw);
   tiles.push(tile);
 }
+const perFrame = (Date.now() - started) / frames.length / 1000;
 await browser.close({ silent: true });
 
 const rows = Math.ceil(tiles.length / cols);
@@ -90,5 +96,6 @@ for (const t of tiles) fs.rmSync(t);
 
 console.log(`${id}: ${composition.width}x${composition.height}, ${composition.fps} fps, ${composition.durationInFrames} frames (${(composition.durationInFrames / composition.fps).toFixed(1)} s)`);
 console.log(`tiles (row by row): ${frames.map((f) => `f${f}`).join(" ")}`);
+console.log(`${perFrame.toFixed(1)} s per frame`);
 console.log(`sheet: ${sheet}`);
 process.exit(0);
