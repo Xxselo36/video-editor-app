@@ -346,7 +346,9 @@ const Gone: React.FC<ShotProps> = ({ frame, duration }) => {
       copy={{ opacity: fade, power: 0.35 }}
     >
       {done ? <LightPool position={[HER_TRIPOD[0], 0.03, HER_TRIPOD[2]]} radius={2.2} color={SIGNAL.keep} power={1.3} /> : null}
-      <Motes count={40} center={[HER_SPOT[0], 1.2 + (1 - fade) * 1.2, HER_SPOT[2]]} size={[0.9, 1.8, 0.9]} color={SIGNAL.cut} power={fade < 1 && fade > 0 ? 3 : 0} rise={1.2} seed="gone" />
+      {fade < 1 && fade > 0 ? (
+        <Motes count={40} center={[HER_SPOT[0], 1.2 + (1 - fade) * 1.2, HER_SPOT[2]]} size={[0.9, 1.8, 0.9]} color={SIGNAL.cut} power={3} rise={1.2} seed="gone" />
+      ) : null}
     </Doorstep>
   );
 };
