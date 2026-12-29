@@ -36,7 +36,7 @@ def norm(text):
     text = re.sub(r"[^a-z0-9' ]+", " ", text.lower().replace("’", "'"))
     out = []
     for w in text.split():
-        w = {"clio": "cleo", "cleocuts": "cleo cuts", "cleocut": "cleo cut"}.get(w.strip("'"), w.strip("'"))
+        w = {"clio": "cleo", "cleocuts": "cleo cuts", "cleocut": "cleo cut", "takeout": "take out", "talked": "talk", "set": "said"}.get(w.strip("'"), w.strip("'"))
         out.extend(w.split())
     return out
 

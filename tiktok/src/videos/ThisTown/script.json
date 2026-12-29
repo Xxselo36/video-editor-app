@@ -1,4 +1,4 @@
-{"voice": "chatterbox-default", "speed": 1, "lines": [
+{"voice": "chatterbox, timbre from Kokoro am_fenrir", "speed": 1, "lines": [
  {"id": "a1", "text": "In this town, everyone makes videos.", "pause": 0.2},
  {"id": "a2", "text": "And everyone hates editing them.", "pause": 0.3},
  {"id": "b1", "text": "The baker films his bread every morning.", "pause": 0.2},
