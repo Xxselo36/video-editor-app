@@ -11,7 +11,7 @@ export const DEFAULT_PRESET: PresetId = "power";
  * Every preset the product offers. The twelve shipped first, in their
  * original order (the landing's `.find` picks and the Hindi → Karaoke
  * recommendation depend on it); the catalogue v2 additions are appended.
- * The Style panel shows them by PRESET_GROUPS, not in this order.
+ * The style choosers show them by PRESET_GROUPS, not in this order.
  */
 export const LAUNCH_PRESETS = [
   "power",
@@ -77,8 +77,8 @@ export type PresetGroup = "hook" | "sync" | "read" | "style" | "fx";
 
 /** The sections in picker order, each with its presets in picker order. */
 export const PRESET_GROUPS: readonly { id: PresetGroup; presets: readonly PresetId[] }[] = [
-  { id: "hook", presets: ["power", "mega", "clipper", "punch", "edge", "headline", "extrude", "sticker", "banner", "comic"] },
-  { id: "sync", presets: ["karaoke", "reveal", "boxed", "pills", "marker", "underline", "scribble", "lightbold"] },
+  { id: "hook", presets: ["power", "mega", "clipper", "edge", "headline", "extrude", "sticker", "banner", "comic"] },
+  { id: "sync", presets: ["karaoke", "reveal", "punch", "boxed", "pills", "marker", "underline", "scribble", "lightbold"] },
   { id: "read", presets: ["subtitle", "minimal", "card", "chat", "news", "cinema"] },
   { id: "style", presets: ["elegant", "serifmix", "magazine", "script", "notes", "retro", "typewriter"] },
   { id: "fx", presets: ["neon", "gradient", "metal", "glitch", "pixel", "terminal"] },
@@ -93,8 +93,10 @@ export const PICKER_ORDER: readonly PresetId[] = PRESET_GROUPS.flatMap((g) => g.
  * version 2 (every project made before wave 3b) keep the twelve shipped
  * presets exactly as they were, with any stored override; version 3 gives
  * Minimal, Subtitle Bar and Elegant a highlight colour, Highlight Box a
- * chip whose text follows it, ink-sized chips and bars, and One Word /
- * Color Edge their Cyrillic fallback. A doc keeps its `v` when edited.
+ * chip whose text follows it, ink-sized chips and bars, One Word / Color
+ * Edge their Cyrillic fallback, and Mega, Karaoke, Word by Word, Neon,
+ * Sunset and Elegant a look no other style has (presets.ts V3_RULES). A
+ * doc keeps its `v` when edited.
  */
 export const DOC_VERSION = 3;
 /** The rules for docs before DOC_VERSION 3 (and the default where no doc is known). */

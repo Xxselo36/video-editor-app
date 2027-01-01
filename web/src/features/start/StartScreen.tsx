@@ -37,7 +37,7 @@ import { fmtMinutes, useBillingEnabled, useMe } from "@/lib/account";
 import { track } from "@/lib/analytics";
 import { useConfig } from "@/lib/config";
 import { describeError } from "@/lib/errors";
-import { initialChoices, resumedChoices, settingsOf, styleTags, styleTiles } from "./choices";
+import { initialChoices, resumedChoices, settingsOf, styleTags, styleGroups } from "./choices";
 import {
   beginStart,
   cancelStart,
@@ -283,7 +283,7 @@ export function StartScreen() {
         return;
       }
       if (over()) return;
-      // One 720 px frame: the tiles, the preview and the Projects thumbnail.
+      // One 720 px frame: the preview and the Projects thumbnail.
       const frame = import("@/features/upload/grabFrame").then((m) => m.grabFrame(f, 6000, 720)).catch(() => null);
       // This video's upload stopped (a reload while it waited for "Los
       // geht's"): it continues with the choices it had (D3, D7).
@@ -461,12 +461,12 @@ export function StartScreen() {
 
   const standard = prefs.captionStyle;
   const lastStyle = prefs.lastStyle;
-  const tiles = useMemo(() => styleTiles(live), [live]);
+  const groups = useMemo(() => styleGroups(live), [live]);
   const tags = useMemo(() => styleTags({ standard, lastStyle, live }), [standard, lastStyle, live]);
   const languages = config.spoken_languages;
   const view = useMemo<StartView | null>(
-    () => (start ? { start, tiles, tags, standard, languages, limits } : null),
-    [start, tiles, tags, standard, languages, limits],
+    () => (start ? { start, groups, tags, standard, languages, limits } : null),
+    [start, groups, tags, standard, languages, limits],
   );
 
   const status: PickStatus = {

@@ -180,6 +180,11 @@ export type CaptionStyle = {
     slant?: number;
     /** The spoken word's outline: a colour instead of the style's, or "none" (no outline). */
     stroke?: string;
+    /**
+     * The style's outline takes a picked highlight colour too (Color Edge:
+     * the spoken word and the edge around the others are one colour).
+     */
+    strokeFollows?: boolean;
     /** "circle": the ring's tilt in degrees (thickness, padX and padY size it). */
     rotate?: number;
     /**

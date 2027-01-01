@@ -18,7 +18,7 @@
  * GET /config after UX5): only live presets are offered in the Style panel
  * and accepted by the v2 render; the rest are "preview" (test page only).
  */
-import { DEFAULT_LIVE_PRESETS, DEFAULT_PRESET, LEGACY_DOC_VERSION, PRESET_IDS, docRules, isPresetId } from "./presetIds";
+import { DEFAULT_LIVE_PRESETS, DEFAULT_PRESET, LEGACY_DOC_VERSION, PRESET_IDS, SHIPPED_PRESETS, docRules, isPresetId } from "./presetIds";
 import { SUPPORT, fontFallbacks } from "./scripts";
 import type { AnimationKind, AnimationOverride, CaptionAdjust, CaptionStyle, PresetId, ShadowLayer, StyleOverrides } from "./types";
 
@@ -236,13 +236,15 @@ const PRESETS: Record<Exclude<PresetId, "none">, PresetDef> = {
   },
 
   // ── catalogue v2, wave 1 ──
-  // "Color Edge": tall white capitals in a yellow edge; the spoken word turns dark inside it.
+  // "Color Edge": tall black capitals in a cyan edge; the spoken word fills
+  // with the edge's colour. One colour does both, so a picked highlight
+  // colour recolours the edge too (strokeFollows).
   edge: {
-    font: { id: "anton-400", size: 0.11, case: "upper", lineHeight: 1.02 },
-    fill: { color: "#FFFFFF" },
-    stroke: { color: "#FFD400", width: 0.09 },
+    font: { id: "anton-400", size: 0.11, case: "upper", lineHeight: 1.12 },
+    fill: { color: "#0D0D10" },
+    stroke: { color: "#3DF5FF", width: 0.065 },
     shadow: { color: "#000000", opacity: 0.85, dx: 0, dy: 0.04, blur: 0.18 },
-    highlight: { mode: "scale", scale: 1.06, color: "#111111" },
+    highlight: { mode: "scale", scale: 1.06, color: "#3DF5FF", stroke: "#0D0D10", strokeFollows: true },
     reveal: "page",
     emphasis: null,
     animation: anim({ pageIn: "rise", pageInSec: 0.22 }),
@@ -262,27 +264,28 @@ const PRESETS: Record<Exclude<PresetId, "none">, PresetDef> = {
     layout: layout({ y: 0.66, maxWidth: 0.82, wordsPerLine: 2, maxLines: 2, wordSpacing: 1.25 }),
     timing: HOLD,
   },
-  // "Marker": the spoken word gets a pink highlighter stroke over its
-  // x-height. Padding + half the slant stay within 40 % of the space
-  // (draw.ts BAR_GAP_SHARE), so the band never runs into the next word.
+  // "Marker": a yellow highlighter stroke runs over the spoken word, which
+  // turns black on it and drops its outline. Padding + half the slant are
+  // cut to 40 % of the space (draw.ts BAR_GAP_SHARE), so the band never
+  // runs into the next word. Every highlight swatch is light: the black reads.
   marker: {
     font: { id: "poppins-800", size: 0.078, case: "none", lineHeight: 1.22 },
     fill: { color: "#FFFFFF" },
-    stroke: { color: "#000000", width: 0.04 },
-    highlight: { mode: "bar", color: "#FF3EA5", opacity: 0.95, offset: -0.56, thickness: 0.68, padX: 0.02, radius: 0.02, slant: 0.15 },
+    stroke: { color: "#000000", width: 0.07 },
+    highlight: { mode: "bar", color: "#F4FF3D", textColor: "#111111", opacity: 1, offset: -0.86, thickness: 1.12, padX: 0.05, radius: 0.02, slant: 0.18, stroke: "none" },
     reveal: "page",
     emphasis: null,
     animation: anim({ pageIn: "fade", pageInSec: 0.1, wordIn: "wipe", wordInSec: 0.18 }),
     layout: layout({ wordsPerLine: 4, maxLines: 2, wordSpacing: 1.25 }),
     timing: HOLD,
   },
-  // "Underline": clean text; a yellow line grows under the spoken word.
+  // "Underline": clean text; a thick orange line grows under the spoken word.
   underline: {
-    font: { id: "montserrat-800", size: 0.074, case: "none", lineHeight: 1.3 },
+    font: { id: "montserrat-800", size: 0.074, case: "none", lineHeight: 1.42 },
     fill: { color: "#FFFFFF" },
     glow: { color: "#000000", blur: 0.3, passes: 2 },
     shadow: { color: "#000000", opacity: 0.6, dx: 0, dy: 0.03, blur: 0.18 },
-    highlight: { mode: "bar", color: "#FFE600", edge: "#000000", offset: 0.16, thickness: 0.085, padX: 0.02, radius: 0.045 },
+    highlight: { mode: "bar", color: "#FF5A1F", edge: "#000000", offset: 0.17, thickness: 0.16, padX: 0.04, radius: 0.08 },
     reveal: "page",
     emphasis: null,
     animation: anim({ pageIn: "fade", pageInSec: 0.1, wordIn: "wipe", wordInSec: 0.16 }),
@@ -302,7 +305,7 @@ const PRESETS: Record<Exclude<PresetId, "none">, PresetDef> = {
     layout: layout({ y: 0.66, wordsPerLine: 2, maxLines: 2 }),
     timing: HOLD,
   },
-  // "Glitch": capitals with a red and cyan split; the spoken word splits wider.
+  // "Glitch": capitals with a wide red and cyan split, its halves a little up and down; the spoken word splits wider.
   // The soft shadow sits 0.06 em low (catalogue: 0.03): its blurred top edge
   // then stays inside the parity suite's 2 px between Chromium and the
   // render worker's Skia (0.03 put it 3 px apart on Montserrat Black).
@@ -311,11 +314,11 @@ const PRESETS: Record<Exclude<PresetId, "none">, PresetDef> = {
     fill: { color: "#FFFFFF" },
     stroke: { color: "#0A0A0A", width: 0.035 },
     shadows: [
-      { color: "#FF1F5A", opacity: 0.95, dx: -0.045, dy: 0 },
-      { color: "#00E5FF", opacity: 0.95, dx: 0.045, dy: 0 },
+      { color: "#FF1F5A", opacity: 1, dx: -0.07, dy: 0.015 },
+      { color: "#00E5FF", opacity: 1, dx: 0.07, dy: -0.015 },
     ],
     shadow: { color: "#000000", opacity: 0.55, dx: 0, dy: 0.06, blur: 0.16 },
-    highlight: { mode: "scale", scale: 1.08, layerScale: 2.2, color: "#FFD6E5" },
+    highlight: { mode: "scale", scale: 1.08, layerScale: 1.8 },
     reveal: "page",
     emphasis: null,
     animation: anim({ pageIn: "fade", pageInSec: 0.08 }),
@@ -326,13 +329,12 @@ const PRESETS: Record<Exclude<PresetId, "none">, PresetDef> = {
   // ── catalogue v2, wave 2 ──
   // Every box sits on the page's real ink (boxFit "ink": accents, descenders,
   // Devanagari and CJK never poke out); the shipped box looks keep the cap band.
-  // "Headline": tall newspaper capitals, no outline (a dark halo carries them); the spoken word orange-red.
+  // "Headline": tall black capitals on white strips, one per line, like a cut-out newspaper headline; the spoken word red.
   headline: {
-    font: { id: "oswald-700", size: 0.115, case: "upper", lineHeight: 1 },
-    fill: { color: "#FFFFFF" },
-    glow: { color: "#000000", blur: 0.28, passes: 2 },
-    shadow: { color: "#000000", opacity: 0.7, dx: 0, dy: 0.04, blur: 0.2 },
-    highlight: { mode: "color", color: "#FF5A1F" },
+    font: { id: "oswald-700", size: 0.105, case: "upper", lineHeight: 1.2 },
+    fill: { color: "#0E0E12" },
+    box: { mode: "line", color: "#FFFFFF", opacity: 1, radius: 0, padX: 0.16, padY: 0.07 },
+    highlight: { mode: "color", color: "#E5161C" },
     reveal: "page",
     emphasis: null,
     animation: anim({ pageIn: "rise", pageInSec: 0.22 }),
@@ -398,11 +400,11 @@ const PRESETS: Record<Exclude<PresetId, "none">, PresetDef> = {
   },
   // "Scribble": clean text with a dark halo; a red pen circles the spoken word.
   scribble: {
-    font: { id: "montserrat-800", size: 0.076, case: "none", lineHeight: 1.5 },
+    font: { id: "montserrat-800", size: 0.082, case: "none", lineHeight: 1.5 },
     fill: { color: "#FFFFFF" },
     glow: { color: "#000000", blur: 0.3, passes: 2 },
     shadow: { color: "#000000", opacity: 0.6, dx: 0, dy: 0.03, blur: 0.18 },
-    highlight: { mode: "circle", color: "#FF3B30", thickness: 0.085, padX: 0.18, padY: 0.24, rotate: -5 },
+    highlight: { mode: "circle", color: "#FF453A", thickness: 0.1, padX: 0.18, padY: 0.24, rotate: -5 },
     reveal: "page",
     emphasis: null,
     animation: anim({ pageIn: "fade", pageInSec: 0.1, wordIn: "wipe", wordInSec: 0.24 }),
@@ -548,7 +550,7 @@ const PRESETS: Record<Exclude<PresetId, "none">, PresetDef> = {
       { color: "#7A2414", opacity: 1, dx: 0.075, dy: 0.075 },
       { color: "#F08A2C", opacity: 1, dx: 0.04, dy: 0.04 },
     ],
-    highlight: { mode: "color", color: "#119E90" },
+    highlight: { mode: "color", color: "#3CCFBE" },
     reveal: "page",
     emphasis: null,
     animation: anim({ pageIn: "rise", pageInSec: 0.2 }),
@@ -601,17 +603,61 @@ const PRESETS: Record<Exclude<PresetId, "none">, PresetDef> = {
 
 /**
  * What docs of version 3 change in the twelve shipped presets (catalogue
- * v2 §4). Docs of version 2 keep the presets above exactly, with any
- * stored override (a highlight colour on Minimal stays ignored there).
- * New presets look the same in every doc. Each rule edits a fresh copy.
+ * v2 §4): a highlight row, boxes on the real ink, and since January 2027
+ * looks of their own for the six that sat too close to another one (most
+ * were white with a black outline and one coloured word). Docs of version
+ * 2 keep the presets above exactly, with any stored override (a highlight
+ * colour on Minimal stays ignored there). New presets look the same in
+ * every doc. Each rule edits a fresh copy.
  */
 const V3_RULES: Partial<Record<PresetId, (s: CaptionStyle) => void>> = {
+  // yellow to orange in a violet outline; the spoken word jumps out in white
+  mega: (s) => {
+    s.fill = { color: "#FFD21F", gradient: ["#FFF36B", "#FF8A00"] };
+    s.stroke = { color: "#4A0E8F", width: 0.13 };
+    s.shadow = { color: "#1E0340", opacity: 1, dx: 0.04, dy: 0.09, blur: 0 };
+    s.highlight.color = "#FFFFFF";
+  },
+  // the sing-along screen: a royal blue outline, the words filling with yellow
+  karaoke: (s) => {
+    s.stroke = { color: "#1D3BFF", width: 0.11 };
+    s.shadow = { color: "#0A1250", opacity: 0.9, dx: 0, dy: 0.05, blur: 0.02 };
+    s.highlight.color = "#FFE14A";
+  },
+  // dark letters on turquoise strips that grow with every spoken word: the
+  // newest word is the spoken one, so it needs no colour until one is picked
+  reveal: (s) => {
+    delete s.stroke;
+    delete s.shadow;
+    s.font.size = 0.08;
+    s.font.lineHeight = 1.42;
+    s.fill = { color: "#07222A" };
+    s.box = { mode: "line", color: "#5FF0E6", opacity: 1, radius: 0.22, padX: 0.26, padY: 0.08 };
+    s.boxFit = "ink";
+    s.highlight = { mode: "color" };
+  },
+  // a pink sign: pale letters in a thin pink tube (it holds them on a white
+  // wall too), a deep pink glow; the spoken word cyan
+  neon: (s) => {
+    s.fill = { color: "#FFE6FB" };
+    s.stroke = { color: "#C4149C", width: 0.03 };
+    s.glow = { color: "#FF2BD6", blur: 0.34, passes: 3 };
+    s.highlight.color = "#7CF7FF";
+  },
+  // the whole evening sky: yellow through pink to violet, a little larger
+  gradient: (s) => {
+    s.font.size = 0.095;
+    s.fill = { color: "#FF6A8A", gradient: ["#FFD94A", "#FF5C7A", "#C45CFF"], stops: [0.05, 0.5, 0.95] };
+  },
   // the highlight row: a colour for the spoken word once the user picks one
   // (without one the spoken word looks like the others, as in version 2)
   minimal: (s) => {
     s.highlight = { mode: "color" };
   },
+  // … Elegant in a soft gold, with a dark halo that holds it on bright video
   elegant: (s) => {
+    s.fill = { color: "#F6DFA8", gradient: ["#FFFAEC", "#F0C67E"] };
+    s.glow = { color: "#000000", blur: 0.3, passes: 1 };
     s.highlight = { mode: "color" };
   },
   // the same, and its bar sized from the page's real ink
@@ -737,11 +783,60 @@ export function luminance(hex: string): number {
   return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
 }
 
+/** WCAG contrast of two colours, 1 to 21. */
+export function contrast(a: string, b: string): number {
+  const [x, y] = [luminance(a) + 0.05, luminance(b) + 0.05];
+  return Math.max(x, y) / Math.min(x, y);
+}
+
 /** Does near-black text (#111111) read better than white on a chip of this colour? */
 export function onChipDark(chip: string): boolean {
-  const L = luminance(chip);
-  const NEAR_BLACK = luminance("#111111");
-  return (L + 0.05) / (NEAR_BLACK + 0.05) > 1.05 / (L + 0.05);
+  return contrast("#111111", chip) > contrast("#FFFFFF", chip);
+}
+
+/** What letters need against a surface of the style's own (WCAG, large text), … */
+const ON_SURFACE = 3;
+/** … and against their outline or halo, which draws their shapes. */
+const IN_OUTLINE = 1.85;
+
+/**
+ * The picked colours a style can take (`style`: the preset, under the
+ * same version's rules). They were picked for the style the video had
+ * then and stay with the video when it gets another one; where they can't
+ * be read (yellow letters on a white card, black ones in a black outline)
+ * the style keeps its own. Every colour its own rows offer is taken
+ * (captions-ui/swatches.ts). A doc before version 3 draws the first
+ * twelve styles as they were shipped, with any colour.
+ */
+export function heldColors(
+  style: CaptionStyle,
+  o: StyleOverrides,
+  docVersion: number = LEGACY_DOC_VERSION,
+): Pick<StyleOverrides, "textColor" | "highlightColor"> {
+  const H = style.highlight;
+  const picked = (c: string | undefined) => (c && HEX.test(c) ? c : undefined);
+  const any = docRules(docVersion) < 3 && (SHIPPED_PRESETS as readonly string[]).includes(style.presetId);
+  const reads = (c: string, outline: string | undefined) => {
+    if (style.box) return contrast(c, style.box.color) >= ON_SURFACE;
+    const around = outline ?? style.glow?.color ?? style.shadow?.color;
+    return !around || contrast(c, around) >= IN_OUTLINE;
+  };
+  const spoken = (c: string) => {
+    if (H.mode === "circle") return true;
+    // a box or bar lies under the spoken word: under letters with a colour
+    // of their own and no outline it has to let them be read
+    if (H.mode === "box" || H.mode === "bar") {
+      const bare = H.stroke === "none" || !style.stroke;
+      return H.textFollows || !H.textColor || !bare || contrast(c, H.textColor) >= ON_SURFACE;
+    }
+    return reads(c, H.stroke && H.stroke !== "none" ? H.stroke : style.stroke?.color);
+  };
+  const text = picked(o.textColor);
+  const highlight = picked(o.highlightColor);
+  return {
+    ...(text && (any || reads(text, style.stroke?.color)) ? { textColor: text } : {}),
+    ...(highlight && (any || spoken(highlight)) ? { highlightColor: highlight } : {}),
+  };
 }
 
 /** Customize's animation row for a style whose page comes in at once: how the page comes in. */
@@ -811,23 +906,26 @@ export function resolveStyle(
     }
   }
   if (o.case === "none" || o.case === "upper" || o.case === "lower") s.font.case = o.case;
+  const { textColor, highlightColor } = heldColors(s, o, opts.docVersion);
   // a text colour replaces the fill's gradient (Sunset, Metal)
-  if (o.textColor && HEX.test(o.textColor)) s.fill = { color: o.textColor };
-  if (o.highlightColor && HEX.test(o.highlightColor)) {
+  if (textColor) s.fill = { color: textColor };
+  if (highlightColor) {
     const h = s.highlight;
     if (h.mode === "box") {
-      h.boxColor = o.highlightColor;
+      h.boxColor = highlightColor;
       if (h.textFollows) {
         // the chip's text follows the chip (Word Pills): near-black without an outline, or white
-        const dark = onChipDark(o.highlightColor);
+        const dark = onChipDark(highlightColor);
         h.textColor = dark ? "#111111" : "#FFFFFF";
         if (dark) h.stroke = "none";
       }
     } else if (h.mode !== "none") {
       // the spoken word's colour, or the bar's; it replaces the spoken word's gradient (Metal's gold)
-      h.color = o.highlightColor;
+      h.color = highlightColor;
       delete h.gradient;
       delete h.stops;
+      // one colour for the spoken word and the edge around the others (Color Edge)
+      if (h.strokeFollows && s.stroke) s.stroke.color = highlightColor;
     }
   }
   const choice = animationChoice(o.animation, s.reveal === "word");

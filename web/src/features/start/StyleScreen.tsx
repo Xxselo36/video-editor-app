@@ -8,7 +8,6 @@
  * bottom; on desktop both sit under the preview, beside the choices. DOM
  * order is the visual order.
  */
-import { useEffect, useState } from "react";
 import { PageTitle } from "@/components/PageTitle";
 import { cx } from "@/components/ui/cx";
 import { useT } from "@/i18n";
@@ -25,28 +24,6 @@ import s from "./start.module.css";
 /** The heading: focus goes here when the screen comes up; it names the
  *  styles' radio group. */
 export const TITLE_ID = "start-captions-h";
-
-/** The start's frame, decoded (null until it is, or when the browser
- *  can't decode the video). */
-function useFrame(frame: Promise<string | null>): HTMLImageElement | null {
-  const [img, setImg] = useState<{ of: Promise<string | null>; el: HTMLImageElement } | null>(null);
-  useEffect(() => {
-    let alive = true;
-    void frame
-      .then(async (url) => {
-        if (!url) return;
-        const el = new Image();
-        el.src = url;
-        await el.decode();
-        if (alive) setImg({ of: frame, el });
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [frame]);
-  return img?.of === frame ? img.el : null;
-}
 
 /** One polite line for what the buttons' own text can't announce: the
  *  wait after "Los geht's", the start, the upload done. */
@@ -69,8 +46,6 @@ function Announcer() {
 export function StyleScreen() {
   const t = useT();
   const desktop = useIsDesktop();
-  const { start } = useStartView();
-  const frame = useFrame(start.frame);
   const title = t("app.start.chooseCaptions");
   const choose = (
     <section className={s.choose} aria-labelledby={TITLE_ID}>
@@ -78,7 +53,7 @@ export function StyleScreen() {
       <PageTitle bar={title} id={TITLE_ID} edge="none">
         {title}
       </PageTitle>
-      <StylePicker labelledBy={TITLE_ID} frame={frame} />
+      <StylePicker labelledBy={TITLE_ID} />
       <MoreOptions />
     </section>
   );
@@ -88,7 +63,7 @@ export function StyleScreen() {
         <>
           {choose}
           <div className={s.aside}>
-            <StylePreview frame={frame} />
+            <StylePreview />
             <UploadStatus />
             <GoBar />
           </div>

@@ -52,14 +52,14 @@ describe("catalogue v2 presets (wave 1)", () => {
     expect(PRESET_GROUPS.map((g) => g.id)).toEqual(["hook", "sync", "read", "style", "fx"]);
     const at = (id: PresetId) => PRESET_GROUPS.find((g) => g.presets.includes(id))!.id;
     expect(NEW.map(at)).toEqual(["hook", "hook", "sync", "sync", "fx", "fx"]);
-    // the catalogue's picker order: Color Edge after One Word, 3D after Headline (wave 2); Metal between
-    // Sunset and Glitch. Waves 2 and 3a's looks sit in between and after (catalogue-v2-wave2-presets.test.ts,
-    // catalogue-v2-wave3a-presets.test.ts).
+    // the picker order: Color Edge after Clipper, 3D after Headline (wave 2); Metal between Sunset and
+    // Glitch. Waves 2 and 3a's looks sit in between and after (catalogue-v2-wave2-presets.test.ts,
+    // catalogue-v2-wave3a-presets.test.ts). One Word follows the speech: with the others that do.
     expect(PRESET_GROUPS[0].presets).toEqual(
-      ["power", "mega", "clipper", "punch", "edge", "headline", "extrude", "sticker", "banner", "comic"],
+      ["power", "mega", "clipper", "edge", "headline", "extrude", "sticker", "banner", "comic"],
     );
     expect(PRESET_GROUPS[1].presets).toEqual(
-      ["karaoke", "reveal", "boxed", "pills", "marker", "underline", "scribble", "lightbold"],
+      ["karaoke", "reveal", "punch", "boxed", "pills", "marker", "underline", "scribble", "lightbold"],
     );
     expect(PRESET_GROUPS[4].presets).toEqual(["neon", "gradient", "metal", "glitch", "pixel", "terminal"]);
   });
@@ -78,6 +78,34 @@ describe("catalogue v2 presets (wave 1)", () => {
       expect(presetSupport(id, "hi").level, id).toBe("unavailable");
     }
     for (const id of NEW) expect(presetSupport(id, "ja")).toMatchObject({ level: "fallback", deferred: true });
+  });
+
+  it("Color Edge: dark letters in a cyan edge, the spoken word full of it; a picked colour recolours both", () => {
+    const s = getPreset("edge")!;
+    expect([s.fill.color, s.stroke!.color]).toEqual(["#0D0D10", "#3DF5FF"]);
+    expect(s.highlight).toMatchObject({ mode: "scale", color: "#3DF5FF", stroke: "#0D0D10", strokeFollows: true });
+    for (const docVersion of [2, 3]) {
+      const red = resolveStyle("edge", { highlightColor: "#FF8A00" }, { W, H }, { docVersion })!;
+      expect([red.fill.color, red.stroke!.color, red.highlight.color, red.highlight.stroke]).toEqual(["#0D0D10", "#FF8A00", "#FF8A00", "#0D0D10"]);
+    }
+    // the letters' own colour leaves the edge alone, and no other style's outline follows its highlight
+    expect(resolveStyle("edge", { textColor: "#1D4ED8" })!.stroke!.color).toBe("#3DF5FF");
+    for (const id of LAUNCH_PRESETS) {
+      if (id === "edge" || !getPreset(id)!.stroke) continue;
+      expect(resolveStyle(id, { highlightColor: "#FF8A00" })!.stroke!.color, id).toBe(getPreset(id)!.stroke!.color);
+    }
+  });
+
+  it("Marker: black letters without an outline on a yellow stroke; Underline: a thick orange line", () => {
+    expect(getPreset("marker")!.highlight).toMatchObject({ mode: "bar", color: "#F4FF3D", textColor: "#111111", stroke: "none" });
+    const line = getPreset("underline")!.highlight;
+    expect([line.color, line.thickness]).toEqual(["#FF5A1F", 0.16]);
+  });
+
+  it("Glitch: a red and a cyan copy apart, further for the spoken word, which keeps the text's white", () => {
+    const s = getPreset("glitch")!;
+    expect(s.shadows!.map((l) => [l.color, l.dx, l.dy])).toEqual([["#FF1F5A", -0.07, 0.015], ["#00E5FF", 0.07, -0.015]]);
+    expect(s.highlight).toEqual({ mode: "scale", scale: 1.08, layerScale: 1.8 });
   });
 
   it("3D: twenty layers from the deep berry far out to pink near the letters", () => {

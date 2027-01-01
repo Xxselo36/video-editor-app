@@ -814,7 +814,6 @@ export function EditorShell(props: EditorShellProps & { phone: boolean; onSheetC
       <LiveStylePanel
         doc={doc.store}
         apply={applyDoc}
-        videoRef={videoRef}
         presetsLive={doc.captions.presetsLive}
         recommended={doc.captions.recommended}
         phone={phone}
@@ -823,7 +822,7 @@ export function EditorShell(props: EditorShellProps & { phone: boolean; onSheetC
         readOnly={doc.readOnly}
       />
     ) : (
-      <StylePanel captionPreset={props.captionPreset} videoRef={videoRef} />
+      <StylePanel captionPreset={props.captionPreset} />
     );
   const captionLayer =
     liveCaptions && doc.status === "ready" ? (

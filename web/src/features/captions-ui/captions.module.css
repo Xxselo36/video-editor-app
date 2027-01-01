@@ -330,7 +330,7 @@ section + .groups {
   height: 72px;
   border-radius: 6px;
   overflow: hidden;
-  background: var(--ed-raised, #1b1b21);
+  background: var(--caption-stage);
   transition: box-shadow var(--ed-fast, 0.14s) ease-out;
 }
 .ti canvas {

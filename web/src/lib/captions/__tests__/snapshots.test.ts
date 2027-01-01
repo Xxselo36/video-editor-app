@@ -20,8 +20,8 @@ const W = 540;
 const H = 960;
 const SAMPLES = samplesJson.samples as Record<string, string>;
 
-function describeLayout(id: string, lang: string): string[] {
-  const style = resolveStyle(id, {}, { W, H }) as CaptionStyle;
+function describeLayout(id: string, lang: string, docVersion?: number): string[] {
+  const style = resolveStyle(id, {}, { W, H }, { docVersion }) as CaptionStyle;
   const words = lang === "en" ? AUDIT_WORDS : timed(SAMPLES[lang]);
   const pages = buildPages(words, style, { W, H, lang });
   return pages.map((p) => {
@@ -49,6 +49,13 @@ describe("layout snapshots (real fonts.json)", () => {
       if (presetSupport(id, lang).level === "unavailable") continue;
       out[lang] = describeLayout(id, lang);
     }
+    expect(out).toMatchSnapshot();
+  });
+
+  // the two of the shipped twelve whose size changes with the doc's version (presets.ts V3_RULES)
+  it.each(["reveal", "gradient"])("%s in a doc of version 3", (id) => {
+    const out: Record<string, string[]> = {};
+    for (const lang of ["en", "de", "ru", "hi"]) out[lang] = describeLayout(id, lang, 3);
     expect(out).toMatchSnapshot();
   });
 });

@@ -530,21 +530,25 @@
   font-weight: 800;
   font-size: 7.8cqw;
   line-height: 1.15;
-  -webkit-text-stroke: 0.1em #000;
+  -webkit-text-stroke: 0.11em #1d3bff;
   paint-order: stroke fill;
-  text-shadow: 0 0.04em 0.08em rgba(0, 0, 0, 0.5);
+  text-shadow: 0 0.05em 0.02em rgba(10, 18, 80, 0.9);
 }
-.capKaraoke .hl { color: #ffd400; }
+.capKaraoke .hl { color: #ffe14a; }
 .capReveal {
   font-family: "CleoCap Poppins", var(--font-sans, system-ui), sans-serif;
   font-weight: 800;
-  font-size: 9cqw;
-  line-height: 1.12;
-  -webkit-text-stroke: 0.08em #000;
-  paint-order: stroke fill;
-  text-shadow: 0 0.04em 0.1em rgba(0, 0, 0, 0.45);
+  font-size: 8cqw;
+  line-height: 1.42;
+  color: #07222a;
 }
-.capReveal .hl { color: #7cf3ff; }
+.capReveal .line {
+  border-radius: 0.22em;
+  background: #5ff0e6;
+  padding: 0.08em 0.26em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
 .capSubtitle {
   --cap-y: 72%;
   font-family: "CleoCap Inter", var(--font-sans, system-ui), sans-serif;
@@ -590,7 +594,8 @@
   font-weight: 800;
   font-size: 8.8cqw;
   line-height: 1.15;
-  text-shadow: 0 0.03em 0.2em rgba(0, 0, 0, 0.6);
+  color: #f6dfa8;
+  text-shadow: 0 0 0.3em rgba(0, 0, 0, 0.9);
 }
 .capElegant .num { color: #e8b04a; }
 

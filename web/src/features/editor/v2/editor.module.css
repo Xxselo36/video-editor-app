@@ -907,13 +907,7 @@
   height: 72px;
   border-radius: var(--ed-r-control);
   overflow: hidden;
-  background: linear-gradient(180deg, #23232b, #1b1b21);
-}
-.tileImg canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  background: var(--caption-stage);
 }
 .tileRing {
   position: absolute;
@@ -937,21 +931,6 @@
 .tile[aria-current="true"] .tileName {
   color: var(--ed-text-1);
   font-weight: 500;
-}
-.tileSample {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 50%;
-  transform: translateY(-50%);
-  text-align: center;
-  font-weight: 800;
-  font-size: 15px;
-  letter-spacing: -0.01em;
-  color: #fff;
-  text-shadow:
-    0 0 2px #000,
-    0 1px 3px rgba(0, 0, 0, 0.7);
 }
 .note {
   margin-top: 16px;

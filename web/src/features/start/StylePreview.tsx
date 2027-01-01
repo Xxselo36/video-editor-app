@@ -7,7 +7,7 @@
  * "Ohne Untertitel", or a language that can't have any: the frame alone.
  * Decorative: the tiles are the choice.
  */
-import { useEffect, useRef, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { drawCaptionSnapshot, sampleWords } from "@/features/captions-ui/snapshot";
 import { loadEngine } from "@/features/landing/captions/engine";
 import { translate, useLang, useT } from "@/i18n";
@@ -17,10 +17,33 @@ import { captioned, outputShape } from "./choices";
 import { useStartView } from "./pendingStart";
 import s from "./start.module.css";
 
-export function StylePreview({ frame }: { frame: HTMLImageElement | null }) {
+/** The start's frame, decoded (null until it is, or when the browser
+ *  can't decode the video). */
+function useFrame(frame: Promise<string | null>): HTMLImageElement | null {
+  const [img, setImg] = useState<{ of: Promise<string | null>; el: HTMLImageElement } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void frame
+      .then(async (url) => {
+        if (!url) return;
+        const el = new Image();
+        el.src = url;
+        await el.decode();
+        if (alive) setImg({ of: frame, el });
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [frame]);
+  return img?.of === frame ? img.el : null;
+}
+
+export function StylePreview() {
   const t = useT();
   const lang = useLang();
   const { start } = useStartView();
+  const frame = useFrame(start.frame);
   const { choices, probe } = start;
   const { overrides } = choices.style;
   const presetId = captioned(choices) ? choices.style.presetId : "none";
@@ -59,15 +82,12 @@ export function StylePreview({ frame }: { frame: HTMLImageElement | null }) {
           frameH: frame?.naturalHeight ?? 0,
           words: sampleWords(sample.split(" ")),
           lang: drawLang,
-          crop: "frame",
           // the upload makes a new doc: its rules
           docVersion: DOC_VERSION,
-          // one large preview: Script spaced as the editor and the export space it
-          shaped: true,
         },
         { signal: ac.signal },
       );
-      if (!drawn.ok || ac.signal.aborted) return;
+      if (!drawn || ac.signal.aborted) return;
       next.dataset.drawn = "";
       delete last.dataset.drawn;
     })();

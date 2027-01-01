@@ -20,7 +20,7 @@
  */
 import type { UploadSettings } from "@/features/upload/settings";
 import type { MessageKey } from "@/i18n/messages/en";
-import { DEFAULT_PRESET, PICKER_ORDER } from "@/lib/captions/presetIds";
+import { DEFAULT_PRESET, PRESET_GROUPS, type PresetGroup } from "@/lib/captions/presetIds";
 import { hasCaptions } from "@/lib/captions/scripts";
 import type { PresetId } from "@/lib/captions/types";
 import { DEFAULT_SETTINGS, settingsFromPrefs, type JobSettings, type SavedSettings, type TargetAspect } from "./defaults";
@@ -54,11 +54,57 @@ export type ChoiceSources = {
   live: readonly string[] | undefined;
 };
 
-/** The style tiles in the picker's order (its sections one after the
- *  other, as the editor's Style tab shows them): the live presets.
- *  "Ohne Untertitel" is the row below them, always there. */
+export type StyleGroup = { id: PresetGroup; tiles: readonly PresetId[] };
+
+/** The live styles in sections by what a caption is for, as the editor's
+ *  Style tab shows them; one without a live style is left out. "Ohne
+ *  Untertitel" is the row below them, always there. */
+export function styleGroups(live: readonly string[] | undefined): StyleGroup[] {
+  return PRESET_GROUPS.map((g) => ({ id: g.id, tiles: g.presets.filter((id) => !live || live.includes(id)) })).filter(
+    (g) => g.tiles.length > 0,
+  );
+}
+
+/** Those styles one after the other. */
 export function styleTiles(live: readonly string[] | undefined): PresetId[] {
-  return PICKER_ORDER.filter((id) => !live || live.includes(id));
+  return styleGroups(live).flatMap((g) => g.tiles);
+}
+
+/**
+ * Where a key moves to from radio `i` of the styles: `counts` tiles per
+ * section in `cols` columns, then the "Ohne Untertitel" row. Up and down
+ * go to the nearest tile of the next row, over a section's end too; null
+ * for any other key.
+ */
+export function arrowTo(key: string, i: number, counts: readonly number[], cols: number): number | null {
+  const rows: number[][] = [];
+  let n = 0;
+  for (const count of [...counts, 1]) {
+    for (let at = 0; at < count; at += cols) {
+      rows.push(Array.from({ length: Math.min(cols, count - at) }, () => n++));
+    }
+  }
+  const row = rows.findIndex((r) => r.includes(i));
+  const under = (by: 1 | -1) => {
+    const to = rows[row + by];
+    return to ? to[Math.min(rows[row].indexOf(i), to.length - 1)] : i;
+  };
+  switch (key) {
+    case "ArrowRight":
+      return Math.min(n - 1, i + 1);
+    case "ArrowLeft":
+      return Math.max(0, i - 1);
+    case "ArrowDown":
+      return under(1);
+    case "ArrowUp":
+      return under(-1);
+    case "Home":
+      return 0;
+    case "End":
+      return n - 1;
+    default:
+      return null;
+  }
 }
 
 const offered = (id: string, live: readonly string[] | undefined) =>

@@ -84,23 +84,15 @@ const SSIM_MIN_BY_PRESET: Partial<Record<string, number>> = { power: 0.86 };
  */
 const SSIM_MIN_BY_CELL: Partial<Record<string, number>> = { "chat/hi": 0.85 };
 /**
- * Headline (wave 2) rises in under a 17 px double halo: in the rise's
- * first step the page is at 23 % opacity, and the halo's faint tail,
- * where it crosses inkBox's alpha 16, differs by one luma level between
- * Chromium and Skia, which moves that crossing by up to 4 px (the frames
- * still match at SSIM ≥ 0.96). For Headline's animation steps the ink box
- * may differ by 4 px when the frame's SSIM is at least 0.95; its settled
- * frames keep 2 px like every other style.
- *
  * Script (wave 3a) fades in under a 0.32 em double halo around Pacifico's
  * tall swashes. In Russian, the fade's first step (t = 0.02 s) puts the
  * top of that halo 3 px apart at inkBox's alpha 16 (Chromium 78, Skia 75;
- * 2 px at alpha 24 to 48, 1 px at 64), on the capital Н's swash: the same
- * faint blur tail as Headline's, frame SSIM 0.963. Its settled frames
- * keep 2 px (measured ≤ 2), and en/de stay within 2 px on every step.
+ * 2 px at alpha 24 to 48, 1 px at 64), on the capital Н's swash: the
+ * halo's faint tail crosses that alpha one luma level apart, while the
+ * frames match at SSIM 0.963. Its settled frames keep 2 px (measured
+ * ≤ 2), and en/de stay within 2 px on every step.
  */
 const STEP_BOX_PX_BY_PRESET: Partial<Record<string, { px: number; ssim: number }>> = {
-  headline: { px: 4, ssim: 0.95 },
   script: { px: 3, ssim: 0.95 },
 };
 const SSIM_MIN_STEP = 0.75;
@@ -267,8 +259,10 @@ const ADJUST_CELLS: [string, string][] = [
  * Docs of version 3 (catalogue v2 §4): the shipped presets' new rules —
  * Highlight Box's chip text following a light chip and its ink-sized chip
  * (Ü, Devanagari-free scripts, CJK), Subtitle Bar's ink-sized bar with a
- * highlight colour, Minimal's and Elegant's highlight colour, and One
- * Word / Color Edge drawing Russian in their Oswald fallback.
+ * highlight colour, Minimal's and Elegant's highlight colour, One Word /
+ * Color Edge drawing Russian in their Oswald fallback, and the six with a
+ * look of their own (a gradient in an outline, a word filling inside a
+ * coloured outline, strips that grow, a tube and its glow).
  */
 const V3_CELLS: [string, string, StyleOverrides][] = [
   ["boxed", "de", { highlightColor: "#FFE600" }],
@@ -280,6 +274,15 @@ const V3_CELLS: [string, string, StyleOverrides][] = [
   ["elegant", "ru", { highlightColor: "#7CF3FF" }],
   ["punch", "ru", {}],
   ["edge", "ru", { highlightColor: "#FF3B3B" }],
+  ["mega", "en", {}],
+  ["karaoke", "de", {}],
+  ["karaoke", "hi", {}],
+  ["reveal", "de", {}],
+  ["reveal", "hi", { highlightColor: "#B91C1C" }],
+  ["reveal", "ja", {}],
+  ["neon", "ru", {}],
+  ["gradient", "en", {}],
+  ["elegant", "de", {}],
 ];
 
 /**

@@ -61,7 +61,7 @@ describe("catalogue v2 presets (wave 3a)", () => {
       return `${g.id}:${g.presets.indexOf(id) + 1}`;
     };
     expect(NEW.map(where)).toEqual([
-      "sync:8", // Light & Bold after Scribble
+      "sync:9", // Light & Bold after Scribble
       "style:2", // Serif Mix … Typewriter after Elegant
       "style:3",
       "style:4",
@@ -71,7 +71,7 @@ describe("catalogue v2 presets (wave 3a)", () => {
       "fx:5", // 8-Bit and Terminal after Glitch
       "fx:6",
     ]);
-    expect(PRESET_GROUPS.map((g) => g.presets.length)).toEqual([10, 8, 6, 7, 6]);
+    expect(PRESET_GROUPS.map((g) => g.presets.length)).toEqual([9, 9, 6, 7, 6]);
   });
 
   it("draw with the catalogue's faces, cases, surfaces and markings, every box sized from the ink", () => {
