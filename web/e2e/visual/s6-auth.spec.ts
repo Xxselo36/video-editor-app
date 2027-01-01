@@ -2,7 +2,7 @@
 // the fake Clerk key the audit used). /billing/config is simulated with
 // the draft prices of docs/plan/ROADMAP.md.
 import { expect, signedIn, test } from "../support/fixtures";
-import { hideDevIndicator, shot, VISUAL } from "./shot";
+import { hideDevIndicator, quiet, shot, VISUAL } from "./shot";
 
 const PLANS = {
   enabled: true,
@@ -22,7 +22,7 @@ test("accounts on: landing, pricing, sign-in, gate, account, terms", { tag: ["@a
   );
   const go = async (path: string) => {
     await page.goto(path, { waitUntil: "domcontentloaded", timeout: 60_000 });
-    await page.waitForLoadState("networkidle");
+    await quiet(page);
   };
   await page.goto("/imprint");
   await page.evaluate(() => localStorage.clear());
