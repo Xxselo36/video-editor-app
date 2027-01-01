@@ -247,13 +247,13 @@ for (const size of [PHONE, DESKTOP]) {
 
 test.describe(`Vorschau ${PHONE.width}×${PHONE.height} on an iPhone`, TAG, () => {
   test.use({ userAgent: IPHONE_UA });
-  test("done: Teilen", async ({ page, stub }, info) => {
+  test("done: In Fotos sichern", async ({ page, stub }, info) => {
     test.skip(info.project.name !== "pixel7", "a phone");
     await page.setViewportSize(PHONE);
     await fakeShareSheet(page);
     const job = await stub.seed("done", { filename: NAME });
     await open(page, job.id);
-    await expect(page.getByTestId("done-share")).toHaveText("Teilen");
+    await expect(page.getByTestId("done-share")).toHaveText("In Fotos sichern");
     await snap(page, PHONE, "8-fertig-iphone");
   });
 });

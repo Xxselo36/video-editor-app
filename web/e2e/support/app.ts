@@ -112,6 +112,15 @@ export async function openWithStorage(page: Page, path: string, storage: Record<
   await page.goto(path);
 }
 
+/**
+ * React has the element. A pick before that reaches nobody, and a quiet
+ * network doesn't say it: on a slow machine WebKit still reads the
+ * landing's scripts half a second after the last of them came.
+ */
+export async function hydrated(el: Locator) {
+  await expect.poll(() => el.evaluate((node) => Object.keys(node).some((key) => key.startsWith("__reactProps$")))).toBe(true);
+}
+
 export async function readStorage<T>(page: Page, key: string): Promise<T | null> {
   return page.evaluate((k) => {
     const v = localStorage.getItem(k);

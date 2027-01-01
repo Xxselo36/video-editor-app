@@ -6,7 +6,7 @@
  * pseudo-locale overflow pass.)
  */
 import { expect, test } from "./support/fixtures";
-import { ACTIVE_JOBS, card, horizontalOverflow, LANGS, openWithStorage } from "./support/app";
+import { ACTIVE_JOBS, card, horizontalOverflow, hydrated, LANGS, openWithStorage } from "./support/app";
 
 test("the language switcher changes the page and <html lang>; the choice persists", async ({ page }) => {
   // WebKit hydrates the landing late (its lazy chunks come 0.4-1 s after
@@ -19,6 +19,7 @@ test("the language switcher changes the page and <html lang>; the choice persist
   await page.waitForLoadState("networkidle");
   const h1 = page.getByRole("heading", { level: 1 }).first();
   const english = await h1.innerText();
+  await hydrated(page.getByTestId("language-switcher").first());
   await page.getByTestId("language-switcher").first().selectOption("de");
   await expect(h1).not.toHaveText(english);
   expect(await page.evaluate(() => document.documentElement.lang)).toBe("de");
