@@ -39,6 +39,7 @@ export {
   defaultY,
   docRules,
   getPreset,
+  heldColors,
   isPresetId,
   listPresets,
   parseLiveList,

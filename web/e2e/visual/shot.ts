@@ -51,6 +51,14 @@ export async function hideDevIndicator(page: Page) {
   });
 }
 
+/**
+ * The network is quiet, or ten seconds are over: a video on the page may
+ * keep its connection open, and no picture waits for that one to close.
+ */
+export async function quiet(page: Page) {
+  await page.waitForLoadState("networkidle", { timeout: 10_000 }).catch(() => {});
+}
+
 /** A screenshot in the test's output folder (test-results/…), attached
  *  to the report. */
 export async function shot(page: Page, name: string, opts: { full?: boolean; settleMs?: number } = {}) {

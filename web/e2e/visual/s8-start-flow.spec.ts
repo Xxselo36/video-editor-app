@@ -119,12 +119,12 @@ function morningClip(landscape: boolean): Buffer {
   return readFileSync(file);
 }
 
-/** Pick "Morgenroutine" (its frame is drawn on the tiles). */
+/** Pick "Morgenroutine" (on desktop its frame is in the large preview). */
 async function pickVideo(page: Page, landscape = false) {
   await chooseFile(page, { name: "Morgenroutine.webm", mimeType: "video/webm", buffer: morningClip(landscape) });
   await expect(page.getByTestId("start-screen")).toHaveAttribute("data-screen", "style");
-  // The first tile drawn on the video's frame, and on desktop the preview.
-  await expect(page.getByTestId("start-style-power").locator("canvas").nth(1)).toHaveAttribute("data-drawn", "", { timeout: 30_000 });
+  // The first tile drawn, and on desktop the preview on the video's frame.
+  await expect(page.getByTestId("start-style-power").locator("canvas")).toHaveAttribute("data-drawn", "", { timeout: 30_000 });
   if ((page.viewportSize()?.width ?? 0) >= 960) {
     await expect(page.getByTestId("start-preview").locator("canvas[data-drawn]")).toHaveCount(1, { timeout: 30_000 });
   }

@@ -113,12 +113,12 @@ describe("Text tab marker and Style panel", () => {
     );
     expect(en.groups[4].tiles.map((t) => t.id)).toEqual(["neon", "gradient", "metal", "glitch", "pixel", "terminal"]);
     expect(en.rest.map((t) => t.id)).toEqual(en.groups.flatMap((g) => g.tiles.map((t) => t.id)));
-    // Russian: Mega, Clipper, One Word, Color Edge, Comic, Cinema and six of wave 3a's faces can't caption
+    // Russian: Mega, Clipper, Color Edge, Comic, One Word, Cinema and six of wave 3a's faces can't caption
     // Cyrillic — greyed, never recommended
     const ru = tileOrder(null, ["clipper", "power"], "ru");
     expect(ru.recommended.map((t) => t.id)).toEqual(["power"]);
     expect(ru.rest.filter((t) => !t.available).map((t) => t.id)).toEqual(
-      ["mega", "clipper", "punch", "edge", "comic", "cinema", "serifmix", "notes", "retro", "typewriter", "pixel", "terminal"],
+      ["mega", "clipper", "edge", "comic", "punch", "cinema", "serifmix", "notes", "retro", "typewriter", "pixel", "terminal"],
     );
     // Vietnamese: the styles whose faces lack its letters are greyed (Luckiest Guy: Mega; Rubik: 3D, Neon,
     // Metal; Poppins: Karaoke, Word by Word, Word Pills, Marker, Sunset; Instrument Serif: Cinema, Serif Mix;

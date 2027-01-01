@@ -6,32 +6,28 @@
  * set; a style whose text sits on a surface of its own (a card, a pill, a
  * label, a bubble) gets a set with at least 3:1 against that surface
  * (WCAG large text): the dark set on light surfaces (Typewriter's cream
- * strips too), white, yellow and
- * near-black on Banner's red labels and Chat's blue bubble, a saturated
- * set against Sticker's white die-cut border. Word Pills' spoken word is
- * marked by its pill's colour, so its highlight row has no white and no
- * yellow (no marking against the white pills). A set colour
- * too close to the style's own is left out: two swatches that look the
- * same are one choice. So is one too close to the style's outline: the
- * outline draws the letter shapes, and a fill in its colour melts them
- * into a blob (Color Edge's yellow edge). Terminal's dark strips take the
- * light set, which leaves out the green next to its own.
+ * strips, Headline's white ones, Word by Word's teal ones in docs of
+ * version 3), white, yellow and near-black on Banner's red labels and
+ * Chat's blue bubble, a saturated set against Sticker's white die-cut
+ * border. Color Edge's dark letters inside their bright edge take the
+ * dark set too; its spoken word, edge and all in one colour, the light
+ * set. Word Pills' spoken word is marked by its pill's colour, so its
+ * highlight row has no white and no yellow (no marking against the white
+ * pills). A set colour too close to the style's own is left out: two
+ * swatches that look the same are one choice. So is one too close to the
+ * style's outline: the outline draws the letter shapes, and a fill in its
+ * colour melts them into a blob (Mega's violet edge), unless the outline
+ * takes the picked colour with the word (Color Edge). Terminal's dark
+ * strips take the light set, which leaves out the green next to its own.
  */
-import { getPreset, type CaptionStyle, type PresetId } from "@/lib/captions";
+import { docRules, getPreset, type CaptionStyle, type PresetId } from "@/lib/captions";
 
 /** For text on video: the shipped six. */
 export const LIGHT_SET = ["#FFFFFF", "#FFE600", "#22E55B", "#38BDF8", "#FF5CA8", "#FF8A00"] as const;
 
 type Row = "text" | "highlight";
 
-/**
- * Color Edge: the letters sit inside a yellow edge, so the light set's
- * yellow and orange (too close to the edge) make way for a red and a
- * violet that read inside it. Both rows: the spoken word keeps the edge.
- */
-const EDGE_SET = ["#FFFFFF", "#22E55B", "#38BDF8", "#FF5CA8", "#FF3B3B", "#8B5CF6"] as const;
-
-/** For text on a light surface of its own (card, pill, comic box, paper strip): 3.67–18.25:1. */
+/** For text on a light surface of its own (card, pill, comic box, paper strip, teal strip): 3.67–18.25:1. */
 const DARK_SET = ["#16141C", "#1D4ED8", "#B91C1C", "#047857", "#6D28D9", "#C2410C"] as const;
 
 /** On Banner's red labels and Chat's blue bubble only these reach 3:1 (3.13–4.59:1). */
@@ -45,7 +41,8 @@ const PILL_SET = ["#FF8A00", "#22E55B", "#38BDF8", "#6D28D9", "#16141C"] as cons
 
 /** Styles whose rows use another set than LIGHT_SET. */
 const SETS: Partial<Record<PresetId, Partial<Record<Row, readonly string[]>>>> = {
-  edge: { text: EDGE_SET, highlight: EDGE_SET },
+  edge: { text: DARK_SET },
+  headline: { text: DARK_SET, highlight: DARK_SET },
   sticker: { text: STICKER_SET, highlight: STICKER_SET },
   banner: { text: ON_COLOUR_SET, highlight: ON_COLOUR_SET },
   comic: { text: DARK_SET, highlight: DARK_SET },
@@ -55,6 +52,8 @@ const SETS: Partial<Record<PresetId, Partial<Record<Row, readonly string[]>>>> =
   // no highlight row: Typewriter marks no spoken word
   typewriter: { text: DARK_SET },
 };
+/** The same for docs of version 3, where Word by Word's text sits on teal strips. */
+const SETS_V3: typeof SETS = { ...SETS, reveal: { text: DARK_SET, highlight: DARK_SET } };
 
 /** How many swatches a row shows, the style's own included. */
 export const SWATCHES = 6;
@@ -123,11 +122,13 @@ export function highlightFollowsText(preset: CaptionStyle | null): boolean {
 
 /**
  * The other swatches of a row (hex, upper case): the style's set, without
- * colours too close to its own or to its outline (which both rows keep).
+ * colours too close to its own or to the outline the word keeps, under
+ * the rules of the doc's version.
  */
-export function setSwatches(presetId: PresetId, row: Row, own: StyleSwatch): string[] {
-  const set = SETS[presetId]?.[row] ?? LIGHT_SET;
-  const outline = getPreset(presetId)?.stroke?.color;
+export function setSwatches(presetId: PresetId, row: Row, own: StyleSwatch, docVersion?: number): string[] {
+  const set = (docRules(docVersion) >= 3 ? SETS_V3 : SETS)[presetId]?.[row] ?? LIGHT_SET;
+  const style = getPreset(presetId, docVersion);
+  const outline = row === "highlight" && style?.highlight.strokeFollows ? undefined : style?.stroke?.color;
   return set
     .map((c) => c.toUpperCase())
     .filter((c) => own.gradient || distance(c, own.color) >= SAME)

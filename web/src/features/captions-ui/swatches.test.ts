@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DOC_VERSION, LAUNCH_PRESETS, getPreset, type PresetId } from "@/lib/captions";
+import { DOC_VERSION, LAUNCH_PRESETS, getPreset, heldColors, type PresetId } from "@/lib/captions";
 import { LIGHT_SET, SWATCHES, highlightFollowsText, setSwatches, styleSwatch } from "./swatches";
 
 describe("Customize swatches (catalogue v2 §8)", () => {
@@ -11,27 +11,49 @@ describe("Customize swatches (catalogue v2 §8)", () => {
     expect(rest.length + 1).toBe(SWATCHES);
   });
 
-  it("a set colour that looks like the style's own is left out (Marker's pink, Karaoke's yellow)", () => {
+  it("a set colour that looks like the style's own is left out (Marker's and Karaoke's yellow)", () => {
     const marker = styleSwatch(getPreset("marker"), "highlight");
-    expect(marker.color).toBe("#FF3EA5");
-    expect(setSwatches("marker", "highlight", marker)).not.toContain("#FF5CA8");
+    expect(marker.color).toBe("#F4FF3D");
+    expect(setSwatches("marker", "highlight", marker)).toEqual(["#FFFFFF", "#22E55B", "#38BDF8", "#FF5CA8", "#FF8A00"]);
     const karaoke = styleSwatch(getPreset("karaoke"), "highlight");
     expect(setSwatches("karaoke", "highlight", karaoke)).not.toContain("#FFE600");
   });
 
-  it("a set colour that looks like the outline is left out: Color Edge's yellow and orange would melt into its yellow edge", () => {
-    const edge = getPreset("edge")!;
-    expect(edge.stroke?.color).toBe("#FFD400");
-    for (const row of ["text", "highlight"] as const) {
-      const rest = setSwatches("edge", row, styleSwatch(edge, row));
-      expect(rest, row).not.toContain("#FFE600");
-      expect(rest, row).not.toContain("#FF8A00");
-      // a red (and on the text row a violet) that reads inside the edge keeps the row full
-      expect(rest, row).toContain("#FF3B3B");
-      expect(rest.length + 1, row).toBe(SWATCHES);
+  it("a set colour that looks like the outline is left out: Karaoke's blue and Mega's violet draw the letter shapes", () => {
+    const outline = { karaoke: "#1D3BFF", mega: "#4A0E8F" } as const;
+    for (const id of ["karaoke", "mega"] as const) {
+      const style = getPreset(id, DOC_VERSION)!;
+      expect(style.stroke?.color, id).toBe(outline[id]);
+      for (const row of ["text", "highlight"] as const) {
+        const rest = setSwatches(id, row, styleSwatch(style, row), DOC_VERSION);
+        expect(rest.length + 1, `${id} ${row}`).toBe(SWATCHES);
+      }
     }
-    expect(setSwatches("edge", "text", styleSwatch(edge, "text"))).toEqual(["#22E55B", "#38BDF8", "#FF5CA8", "#FF3B3B", "#8B5CF6"]);
-    expect(setSwatches("edge", "highlight", styleSwatch(edge, "highlight"))).toEqual(["#FFFFFF", "#22E55B", "#38BDF8", "#FF5CA8", "#FF3B3B"]);
+  });
+
+  it("Color Edge: dark letters inside the bright edge, and an edge that takes the spoken word's colour", () => {
+    const edge = getPreset("edge")!;
+    expect([edge.fill.color, edge.stroke?.color]).toEqual(["#0D0D10", "#3DF5FF"]);
+    expect(setSwatches("edge", "text", styleSwatch(edge, "text"))).toEqual(["#1D4ED8", "#B91C1C", "#047857", "#6D28D9", "#C2410C"]);
+    // every light colour is offered, and none can melt into the edge: the edge goes with it
+    expect(setSwatches("edge", "highlight", styleSwatch(edge, "highlight"))).toEqual(["#FFFFFF", "#FFE600", "#22E55B", "#FF5CA8", "#FF8A00"]);
+  });
+
+  it("every swatch a style offers is one it takes: no click that changes nothing", () => {
+    for (const docVersion of [2, DOC_VERSION]) {
+      for (const id of LAUNCH_PRESETS) {
+        const style = getPreset(id, docVersion)!;
+        for (const [row, key] of [
+          ["text", "textColor"],
+          ["highlight", "highlightColor"],
+        ] as const) {
+          if (row === "highlight" && style.highlight.mode === "none") continue;
+          for (const c of setSwatches(id, row, styleSwatch(style, row), docVersion)) {
+            expect(heldColors(style, { [key]: c }, docVersion), `v${docVersion} ${id} ${row} ${c}`).toEqual({ [key]: c });
+          }
+        }
+      }
+    }
   });
 
   it("no style offers a swatch within reach of its own outline", () => {
@@ -40,11 +62,16 @@ describe("Customize swatches (catalogue v2 §8)", () => {
       const [x, y] = [n(a), n(b)];
       return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]) < 80;
     };
-    for (const id of LAUNCH_PRESETS) {
-      const outline = getPreset(id)?.stroke?.color;
-      if (!outline) continue;
-      for (const row of ["text", "highlight"] as const) {
-        for (const c of setSwatches(id, row, styleSwatch(getPreset(id), row))) expect(near(c, outline), `${id} ${row} ${c}`).toBe(false);
+    for (const docVersion of [2, DOC_VERSION]) {
+      for (const id of LAUNCH_PRESETS) {
+        const style = getPreset(id, docVersion);
+        const outline = style?.stroke?.color;
+        if (!outline) continue;
+        for (const row of ["text", "highlight"] as const) {
+          // (Color Edge's outline is the spoken word's own colour)
+          if (row === "highlight" && style.highlight.strokeFollows) continue;
+          for (const c of setSwatches(id, row, styleSwatch(style, row), docVersion)) expect(near(c, outline), `${id} ${row} ${c}`).toBe(false);
+        }
       }
     }
   });
@@ -56,19 +83,22 @@ describe("Customize swatches (catalogue v2 §8)", () => {
     expect(setSwatches("metal", "text", text)).toEqual(LIGHT_SET.slice(0, SWATCHES - 1));
     expect(styleSwatch(getPreset("metal"), "highlight")).toMatchObject({ gradient: true, color: "#FFF7D6" });
     expect(styleSwatch(getPreset("gradient"), "text").background).toBe("linear-gradient(180deg, #FFD36E 0%, #FF5E62 100%)");
+    expect(styleSwatch(getPreset("gradient", DOC_VERSION), "text").background).toBe(
+      "linear-gradient(180deg, #FFD94A 5%, #FF5C7A 50%, #C45CFF 95%)",
+    );
   });
 
   it("box, bar and word highlights show the colour that marks the spoken word", () => {
     expect(styleSwatch(getPreset("boxed"), "highlight").color).toBe("#7C3AED");
-    expect(styleSwatch(getPreset("underline"), "highlight").color).toBe("#FFE600");
-    expect(styleSwatch(getPreset("edge"), "highlight").color).toBe("#111111");
+    expect(styleSwatch(getPreset("underline"), "highlight").color).toBe("#FF5A1F");
+    expect(styleSwatch(getPreset("edge"), "highlight").color).toBe("#3DF5FF");
     // no colour of its own: the spoken word keeps the text's white
     expect(styleSwatch(getPreset("extrude"), "highlight").color).toBe("#FFFFFF");
     expect(styleSwatch(null, "text").color).toBe("#FFFFFF");
   });
 
   it("a spoken word with no colour of its own keeps the text's look: its row starts with the text's colour", () => {
-    // Minimal, Subtitle Bar and Elegant get their highlight row in docs of version 3 (no colour until one is picked)
+    // Minimal, Subtitle Bar, Elegant and Word by Word mark the spoken word in docs of version 3 once a colour is picked
     for (const id of ["minimal", "subtitle", "elegant"] as const) {
       const p = getPreset(id, DOC_VERSION);
       expect(styleSwatch(p, "highlight"), id).toEqual(styleSwatch(p, "text"));
@@ -90,31 +120,33 @@ describe("Customize swatches (catalogue v2 §8)", () => {
 
   it("names the highlight row's first swatch after the text where the spoken word keeps the text's colour", () => {
     // "Same as the text": the swatch is the text's colour, picked or the style's own
-    for (const id of ["minimal", "subtitle", "elegant", "gradient", "extrude", "lightbold", "serifmix", "magazine"] as const) {
+    for (const id of ["minimal", "subtitle", "elegant", "reveal", "gradient", "extrude", "glitch", "lightbold", "serifmix", "magazine"] as const) {
       expect(highlightFollowsText(getPreset(id, DOC_VERSION)), id).toBe(true);
     }
     // a spoken word with its own colour, box, bar or gradient: "The style's color"
-    for (const id of ["power", "boxed", "underline", "marker", "metal", "karaoke"] as const) {
+    for (const id of ["power", "mega", "boxed", "edge", "underline", "marker", "metal", "karaoke"] as const) {
       expect(highlightFollowsText(getPreset(id, DOC_VERSION)), id).toBe(false);
     }
     expect(highlightFollowsText(null)).toBe(false);
   });
 
   it("every launch style has a full row in both, but Banner and Chat (three colours read on their surface)", () => {
-    for (const id of LAUNCH_PRESETS) {
-      for (const row of ["text", "highlight"] as const) {
-        const own = styleSwatch(getPreset(id), row);
-        const want = id === "banner" || id === "chat" ? 2 : 4;
-        expect(setSwatches(id, row, own).length, `${id} ${row}`).toBeGreaterThanOrEqual(want);
+    for (const docVersion of [2, DOC_VERSION]) {
+      for (const id of LAUNCH_PRESETS) {
+        for (const row of ["text", "highlight"] as const) {
+          const own = styleSwatch(getPreset(id, docVersion), row);
+          const want = id === "banner" || id === "chat" ? 2 : 4;
+          expect(setSwatches(id, row, own, docVersion).length, `${id} ${row}`).toBeGreaterThanOrEqual(want);
+        }
       }
     }
   });
 
   describe("text on a surface of its own (wave 2): only colours with 3:1 against it", () => {
-    const rows = (id: PresetId) =>
+    const rows = (id: PresetId, docVersion?: number) =>
       (["text", "highlight"] as const).map((row) => {
-        const own = styleSwatch(getPreset(id), row);
-        return [own.color, ...setSwatches(id, row, own)];
+        const own = styleSwatch(getPreset(id, docVersion), row);
+        return [own.color, ...setSwatches(id, row, own, docVersion)];
       });
     const contrast = (a: string, b: string) => {
       const L = (h: string) => {
@@ -124,6 +156,28 @@ describe("Customize swatches (catalogue v2 §8)", () => {
       const [x, y] = [L(a), L(b)].sort((p, q) => q - p);
       return (x + 0.05) / (y + 0.05);
     };
+
+    it("Headline's white strips and, in docs of version 3, Word by Word's teal ones: the dark set", () => {
+      expect(rows("headline")).toEqual([
+        ["#0E0E12", "#1D4ED8", "#B91C1C", "#047857", "#6D28D9", "#C2410C"],
+        // its own red; the set's darker red and its burnt orange would look the same
+        ["#E5161C", "#16141C", "#1D4ED8", "#047857", "#6D28D9"],
+      ]);
+      const dark = ["#07222A", "#1D4ED8", "#B91C1C", "#047857", "#6D28D9", "#C2410C"];
+      expect(rows("reveal", DOC_VERSION)).toEqual([dark, dark]);
+      // white letters with an outline on the video in docs of version 2: the light set
+      expect(rows("reveal")[0]).toEqual(["#FFFFFF", "#FFE600", "#22E55B", "#38BDF8", "#FF5CA8", "#FF8A00"]);
+      for (const c of rows("headline").flat()) expect(contrast(c, getPreset("headline")!.box!.color), `headline ${c}`).toBeGreaterThanOrEqual(3);
+      for (const c of dark) expect(contrast(c, getPreset("reveal", DOC_VERSION)!.box!.color), `reveal ${c}`).toBeGreaterThanOrEqual(3);
+    });
+
+    it("the letters read on the mark under them: Marker's black on every stroke colour, Color Edge's dark ones in every edge", () => {
+      const marker = getPreset("marker")!.highlight.textColor!;
+      for (const c of rows("marker")[1]) expect(contrast(marker, c), `marker ${c}`).toBeGreaterThanOrEqual(4.5);
+      const edge = getPreset("edge")!;
+      for (const c of rows("edge")[0]) expect(contrast(c, edge.stroke!.color), `edge ${c}`).toBeGreaterThanOrEqual(3);
+      for (const c of rows("edge")[1]) expect(contrast(edge.fill.color, c), `edge ${c}`).toBeGreaterThanOrEqual(4.5);
+    });
 
     it("Follow Along, Comic and Word Pills' text: the dark set on their light card, box and pills", () => {
       expect(rows("card")).toEqual([
@@ -164,8 +218,8 @@ describe("Customize swatches (catalogue v2 §8)", () => {
       expect(rows("pills")[1]).toEqual(["#FF3EA5", "#FF8A00", "#22E55B", "#38BDF8", "#6D28D9", "#16141C"]);
     });
 
-    it("Headline, Scribble, News Bar and Cinema sit on the video or a dark band: the light set", () => {
-      for (const id of ["headline", "scribble", "news", "cinema"] as const) {
+    it("Scribble, News Bar and Cinema sit on the video or a dark band: the light set", () => {
+      for (const id of ["scribble", "news", "cinema"] as const) {
         const rest = setSwatches(id, "text", styleSwatch(getPreset(id), "text"));
         expect(rest.length, id).toBe(SWATCHES - 1);
         for (const c of rest) expect(LIGHT_SET as readonly string[], `${id} ${c}`).toContain(c);
@@ -209,7 +263,10 @@ describe("Customize swatches (catalogue v2 §8)", () => {
     });
 
     it("a set colour next to the style's own is left out (Retro's cream, Notes' yellow, 8-Bit's cyan)", () => {
-      expect(rows("retro")[0]).toEqual(["#FFF1D6", "#FFE600", "#22E55B", "#38BDF8", "#FF5CA8", "#FF8A00"]);
+      expect(rows("retro")).toEqual([
+        ["#FFF1D6", "#FFE600", "#22E55B", "#38BDF8", "#FF5CA8", "#FF8A00"],
+        ["#3CCFBE", "#FFFFFF", "#FFE600", "#22E55B", "#FF5CA8", "#FF8A00"],
+      ]);
       expect(rows("notes")[1]).toEqual(["#FFE14D", "#FFFFFF", "#22E55B", "#38BDF8", "#FF5CA8", "#FF8A00"]);
       expect(rows("pixel")[1]).toEqual(["#3DF5FF", "#FFFFFF", "#FFE600", "#22E55B", "#FF5CA8", "#FF8A00"]);
     });

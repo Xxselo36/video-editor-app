@@ -105,8 +105,63 @@ describe("docs of version 3", () => {
     }
   });
 
+  it("Mega, Karaoke, Word by Word, Neon, Sunset and Elegant have looks of their own", () => {
+    const look = (id: string) => {
+      const s = v3(id);
+      const fill = s.fill.gradient ? s.fill.gradient.join(" ") : s.fill.color;
+      return [fill, s.stroke?.color ?? "-", s.glow?.color ?? "-", s.box?.color ?? "-", s.highlight.color ?? "-"];
+    };
+    // the letters, their outline, their glow, the box behind them, the spoken word
+    expect(Object.fromEntries(["mega", "karaoke", "reveal", "neon", "gradient", "elegant"].map((id) => [id, look(id)]))).toEqual({
+      mega: ["#FFF36B #FF8A00", "#4A0E8F", "-", "-", "#FFFFFF"],
+      karaoke: ["#FFFFFF", "#1D3BFF", "-", "-", "#FFE14A"],
+      reveal: ["#07222A", "-", "-", "#5FF0E6", "-"],
+      neon: ["#FFE6FB", "#C4149C", "#FF2BD6", "-", "#7CF7FF"],
+      gradient: ["#FFD94A #FF5C7A #C45CFF", "#1A0B2E", "-", "-", "-"],
+      elegant: ["#FFFAEC #F0C67E", "-", "#000000", "-", "-"],
+    });
+    for (const id of ["mega", "karaoke", "reveal", "neon", "gradient", "elegant"]) {
+      // how it moves, breaks its lines and counts its words stays as it was …
+      for (const part of ["reveal", "animation", "layout", "timing", "emphasis"] as const) expect(v3(id)[part], `${id} ${part}`).toEqual(v2(id)[part]);
+      expect(v3(id).font.id, id).toBe(v2(id).font.id);
+      // … and a picked text colour still replaces the look's own, its gradient included
+      const textColor = id === "reveal" ? "#1D4ED8" : "#22E55B";
+      expect(v3(id, { textColor }).fill, id).toEqual({ color: textColor });
+      for (const lang of ["en", "ru", "uk", "hi", "ja", "vi", "ro"]) {
+        expect(presetSupport(id, lang, 3), `${id}/${lang}`).toEqual(presetSupport(id, lang, 2));
+      }
+    }
+  });
+
+  it("a picked colour that can't be read on the style leaves it its own; in docs of version 2 the first twelve take any", () => {
+    const fill = (id: string, textColor: string, v = v3) => v(id, { textColor }).fill;
+    // yellow, picked for letters on the video: gone on a light strip, card or bubble, and in Color Edge's bright edge
+    for (const id of ["headline", "reveal", "card", "pills", "typewriter", "sticker", "edge"]) {
+      expect(fill(id, "#FFE600"), id).toEqual(v3(id).fill);
+      // near-black, picked for one of those, reads there …
+      expect(fill(id, "#16141C"), id).toEqual({ color: "#16141C" });
+    }
+    // … and is gone in a black outline or halo, on a dark band and on a dark strip
+    for (const id of ["power", "minimal", "scribble", "underline", "marker", "news", "cinema", "terminal"]) {
+      expect(fill(id, "#16141C"), id).toEqual(v3(id).fill);
+      expect(fill(id, "#FFE600"), id).toEqual({ color: "#FFE600" });
+    }
+    // the spoken word: in its own outline, on the style's surface, or the mark under its letters
+    expect(v3("headline", { highlightColor: "#FFE600" }).highlight).toEqual(v3("headline").highlight);
+    expect(v3("marker", { highlightColor: "#16141C" }).highlight).toEqual(v3("marker").highlight);
+    expect(v3("power", { highlightColor: "#16141C" }).highlight).toEqual(v3("power").highlight);
+    expect(v3("edge", { highlightColor: "#16141C" }).stroke).toEqual(v3("edge").stroke);
+    // a chip whose text follows it takes any colour, and so does a drawn ring
+    expect(v3("boxed", { highlightColor: "#16141C" }).highlight.boxColor).toBe("#16141C");
+    expect(v3("scribble", { highlightColor: "#16141C" }).highlight.color).toBe("#16141C");
+    // docs of version 2: the first twelve as they were shipped, the others (new looks there too) like version 3
+    expect(fill("power", "#16141C", v2)).toEqual({ color: "#16141C" });
+    expect(fill("headline", "#FFE600", v2)).toEqual(v2("headline").fill);
+    expect(fill("edge", "#FFFFFF", v2)).toEqual(v2("edge").fill);
+  });
+
   it("every other preset looks the same in both versions", () => {
-    const changed = new Set(["minimal", "subtitle", "elegant", "boxed", "punch", "edge"]);
+    const changed = new Set(["minimal", "subtitle", "elegant", "boxed", "punch", "edge", "mega", "karaoke", "reveal", "neon", "gradient"]);
     for (const id of LAUNCH_PRESETS) {
       if (changed.has(id)) continue;
       for (const o of F.sets) expect(v3(id, o), id).toEqual(v2(id, o));
@@ -129,6 +184,12 @@ describe("docs of version 3", () => {
     expect(getPreset("minimal")!.highlight).toEqual({ mode: "none" });
     expect(getPreset("boxed", 3)!.highlight.textFollows).toBe(true);
     expect(getPreset("boxed")!.highlight.textFollows).toBeUndefined();
+    for (const id of SHIPPED_PRESETS) {
+      const before = canon(getPreset(id, 2));
+      getPreset(id, 3)!.fill.color = "#123456";
+      resolveStyle(id, { highlightColor: "#FF8A00", textColor: "#22E55B" }, undefined, { docVersion: 3 });
+      expect(canon(getPreset(id, 2)), id).toBe(before);
+    }
   });
 });
 

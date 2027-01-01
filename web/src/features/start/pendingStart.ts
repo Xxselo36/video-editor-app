@@ -33,10 +33,9 @@ import { startUpload, updateUploadSettings, type EndHow, type StartOpts } from "
 import { getLiveUpload, isAwaitingGo } from "@/features/upload/uploadState";
 import { markArriving } from "@/features/jobs/arrive";
 import type { MessageKey } from "@/i18n/messages/en";
-import type { PresetId } from "@/lib/captions/types";
 import type { Limits } from "@/lib/config";
 import { sameCaptionStyle } from "./captionDefault";
-import { lastUsedPrefs, settingsOf, type Choices, type StyleChoice } from "./choices";
+import { lastUsedPrefs, settingsOf, type Choices, type StyleChoice, type StyleGroup } from "./choices";
 import { uploadSettings } from "./defaults";
 import { saveLastUsed } from "./lastUsed";
 import type { VideoProbe } from "./probe";
@@ -49,7 +48,7 @@ export type PendingStart = {
   gate: Gate;
   choices: Choices;
   probe: VideoProbe | null;
-  /** The frame the style tiles draw on (an object URL that is the
+  /** The frame the large preview draws on (an object URL that is the
    *  upload's thumbnail: uploadState moves it to the job or revokes it). */
   frame: Promise<string | null>;
   /** The user changed a choice, or came back to this start: prefs that
@@ -320,8 +319,8 @@ export type StartActions = {
 /** What "Untertitel wählen" shows besides the upload's progress. */
 export type StartView = {
   start: PendingStart;
-  /** The style tiles, in launch order (the live ones). */
-  tiles: readonly PresetId[];
+  /** The style tiles in their sections (the live ones). */
+  groups: readonly StyleGroup[];
   /** "Dein Standard" / "Zuletzt benutzt" by preset id ("none": the
    *  "Ohne Untertitel" row's chip). */
   tags: Partial<Record<string, MessageKey>>;

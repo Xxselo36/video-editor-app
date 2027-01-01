@@ -81,14 +81,7 @@ function pageNodes(preset: FramePreset, text: string): React.ReactNode {
       </>
     );
   }
-  if (preset === "reveal") {
-    return (
-      <>
-        {withNumbers(before, "b")}
-        <span className={styles.hl}>{word}</span>
-      </>
-    );
-  }
+  if (preset === "reveal") return <span className={styles.line}>{before + word}</span>;
   if (preset === "clipper" && /\s/.test(before.trim())) {
     // One line: the spoken word and up to two words before it.
     const words = before.trim().split(/\s+/);

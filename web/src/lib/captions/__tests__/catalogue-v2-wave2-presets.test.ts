@@ -56,19 +56,19 @@ describe("catalogue v2 presets (wave 2)", () => {
       return `${g.id}:${g.presets.indexOf(id) + 1}`;
     };
     expect(NEW.map(where)).toEqual([
-      "hook:6", // Headline after Color Edge
-      "hook:8", // Sticker after 3D
+      "hook:5", // Headline after Color Edge
+      "hook:7", // Sticker after 3D
+      "hook:8",
       "hook:9",
-      "hook:10",
-      "sync:4", // Word Pills after Highlight Box
-      "sync:7", // Scribble after Underline
+      "sync:5", // Word Pills after Highlight Box
+      "sync:8", // Scribble after Underline
       "read:3", // Follow Along after Minimal
       "read:4",
       "read:5",
       "read:6",
     ]);
     // wave 3a: Light & Bold ends In sync, six looks join Elegant, 8-Bit and Terminal end Effects
-    expect(PRESET_GROUPS.map((g) => g.presets.length)).toEqual([10, 8, 6, 7, 6]);
+    expect(PRESET_GROUPS.map((g) => g.presets.length)).toEqual([9, 9, 6, 7, 6]);
   });
 
   it("draw with the catalogue's faces, surfaces and markings, every box sized from the ink", () => {
@@ -77,7 +77,7 @@ describe("catalogue v2 presets (wave 2)", () => {
       return [s.font.id, s.box?.mode ?? "-", s.highlight.mode, s.boxFit];
     };
     expect(Object.fromEntries(NEW.map((id) => [id, look(id)]))).toEqual({
-      headline: ["oswald-700", "-", "color", "ink"],
+      headline: ["oswald-700", "line", "color", "ink"],
       sticker: ["baloo-2-800", "-", "color", "ink"],
       banner: ["montserrat-900", "line", "color", "ink"],
       comic: ["bangers-400", "page", "color", "ink"],
@@ -88,6 +88,10 @@ describe("catalogue v2 presets (wave 2)", () => {
       news: ["oswald-700", "band", "color", "ink"],
       cinema: ["instrument-serif-400", "band", "none", "ink"],
     });
+    // Headline: black on white strips, one per line, the spoken word red; nothing around the letters
+    const headline = getPreset("headline")!;
+    expect([headline.fill.color, headline.box!.color, headline.box!.opacity, headline.highlight.color]).toEqual(["#0E0E12", "#FFFFFF", 1, "#E5161C"]);
+    expect([headline.stroke, headline.glow, headline.shadow]).toEqual([undefined, undefined, undefined]);
     expect(getPreset("comic")!.box!.shadow).toEqual({ color: "#111111", dx: 0.1, dy: 0.12 });
     expect(getPreset("chat")!.box!.tail).toBe("left");
     expect(getPreset("news")!.box!.accent).toEqual({ color: "#E5262D", height: 0.12 });

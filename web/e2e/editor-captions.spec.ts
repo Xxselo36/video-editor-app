@@ -113,6 +113,42 @@ async function drag(page: Page, testId: string, dx: number, dy: number) {
 }
 
 test.describe("editor v2: live captions and the Style tab", TAG, () => {
+  test("a style that was just picked speaks its words on its tile and ends as it stood there, still under reduced motion", async ({ page, stub }) => {
+    const job = await stub.seed("review_speech");
+    await openLive(page, job.id);
+    await openStyle(page);
+    const canvas = (id: string) => page.getByTestId(`ed-tile-${id}`).locator("canvas");
+    const picture = (id: string) => canvas(id).evaluate((c) => (c as HTMLCanvasElement).toDataURL());
+    const speaking = page.locator("[data-testid^=ed-tile-] canvas[data-playing]");
+    for (const id of ["karaoke", "reveal"]) {
+      await page.getByTestId(`ed-tile-${id}`).scrollIntoViewIfNeeded();
+      await expect(page.getByTestId(`ed-tile-${id}`)).toHaveAttribute("data-state", "done", { timeout: 15_000 });
+    }
+    // nothing moves by itself
+    await expect(speaking).toHaveCount(0);
+    const still = await picture("reveal");
+    await page.getByTestId("ed-tile-reveal").click();
+    await expect(canvas("reveal")).toHaveAttribute("data-playing", "");
+    await expect.poll(() => picture("reveal")).not.toBe(still);
+    await expect(canvas("reveal")).not.toHaveAttribute("data-playing", "", { timeout: 6_000 });
+    expect(await picture("reveal")).toBe(still);
+    // one at a time: the next pick ends it, and its tile is its still again
+    await page.getByTestId("ed-tile-karaoke").click();
+    await expect(canvas("karaoke")).toHaveAttribute("data-playing", "");
+    await page.getByTestId("ed-tile-reveal").click();
+    await expect(canvas("reveal")).toHaveAttribute("data-playing", "");
+    await expect(speaking).toHaveCount(1);
+    await expect(speaking).toHaveCount(0, { timeout: 6_000 });
+    // reduced motion: picked, and still
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.getByTestId("ed-tile-karaoke").click();
+    await expect(page.getByTestId("ed-tile-karaoke")).toHaveAttribute("aria-pressed", "true");
+    await page.waitForTimeout(400);
+    await expect(speaking).toHaveCount(0);
+    // a tile that gets wider (a turned phone) shows its letters in their own shape
+    await expect(canvas("reveal")).toHaveCSS("object-fit", "contain");
+  });
+
   test("choose a style: the preview switches at once, the doc saves it, undo brings the old one back", async ({ page, stub }) => {
     const job = await stub.seed("review_speech");
     await openLive(page, job.id);
@@ -172,14 +208,16 @@ test.describe("editor v2: live captions and the Style tab", TAG, () => {
     await text.getByRole("button", { name: "#FFE600" }).click();
     await expect.poll(async () => (await savedStyle(stub, job.id)).overrides, { timeout: 10_000 }).toMatchObject({ textColor: "#FFE600" });
     await expect(text.locator("[data-gradient]")).toHaveAttribute("aria-pressed", "false");
-    // Color Edge: no yellow or orange that would melt into its yellow edge, in either row
+    // Color Edge: dark letters in a bright edge, and the spoken word the other way round: dark colours for the one, bright ones for the other
     await page.getByTestId("ed-tile-edge").click();
     await expect.poll(async () => (await hook(page))?.preset, { timeout: 5_000 }).toBe("edge");
     const highlight = page.getByTestId("ed-style-highlight-color");
-    for (const row of [text, highlight]) {
-      await expect(row.getByRole("button", { name: "#FF3B3B" })).toBeVisible();
-      await expect(row.getByRole("button", { name: "#FFE600" })).toHaveCount(0);
-      await expect(row.getByRole("button", { name: "#FF8A00" })).toHaveCount(0);
+    for (const [row, offered, left] of [
+      [text, ["#1D4ED8", "#B91C1C", "#047857"], ["#FFE600", "#FFFFFF", "#FF8A00"]],
+      [highlight, ["#FFE600", "#FFFFFF", "#FF8A00"], ["#1D4ED8", "#B91C1C", "#047857"]],
+    ] as const) {
+      for (const name of offered) await expect(row.getByRole("button", { name })).toBeVisible();
+      for (const name of left) await expect(row.getByRole("button", { name })).toHaveCount(0);
     }
   });
 
@@ -196,7 +234,7 @@ test.describe("editor v2: live captions and the Style tab", TAG, () => {
       expect(page.getByTestId(`ed-style-group-${group}`).locator("[data-testid^=ed-tile-]")).toHaveText(
         ids.filter((id) => !recommended.includes(id)).map((id) => NAMES[id]),
       );
-    await inGroup("hook", ["power", "mega", "clipper", "punch", "edge", "headline", "extrude", "sticker", "banner", "comic"]);
+    await inGroup("hook", ["power", "mega", "clipper", "edge", "headline", "extrude", "sticker", "banner", "comic"]);
     await inGroup("read", ["subtitle", "minimal", "card", "chat", "news", "cinema"]);
     // News Bar: drawn by the engine, the pick reaches the preview and the doc
     const news = page.getByTestId("ed-tile-news");
@@ -240,7 +278,7 @@ test.describe("editor v2: live captions and the Style tab", TAG, () => {
       expect(page.getByTestId(`ed-style-group-${group}`).locator("[data-testid^=ed-tile-]")).toHaveText(
         ids.filter((id) => !recommended.includes(id)).map((id) => NAMES[id]),
       );
-    await inGroup("sync", ["karaoke", "reveal", "boxed", "pills", "marker", "underline", "scribble", "lightbold"]);
+    await inGroup("sync", ["karaoke", "reveal", "punch", "boxed", "pills", "marker", "underline", "scribble", "lightbold"]);
     await inGroup("style", ["elegant", "serifmix", "magazine", "script", "notes", "retro", "typewriter"]);
     // Light & Bold: drawn by the engine (two faces), the pick reaches the preview and the doc
     const lb = page.getByTestId("ed-tile-lightbold");
@@ -360,15 +398,17 @@ test.describe("editor v2: live captions and the Style tab", TAG, () => {
     }
     // Typewriter: on the strip's row, from the last dark letter to the cream paper's end is the padding,
     // not a blank piece of paper for letters still to come
-    // (read from a screenshot: the tile's canvas holds the video's frame, which a page can't read back)
-    const shot = await loadImage(await page.getByTestId("ed-tile-typewriter").locator("canvas").screenshot());
+    // (read from the tile's canvas, which is clear around the caption)
+    const url = await page.getByTestId("ed-tile-typewriter").locator("canvas").evaluate((c) => (c as HTMLCanvasElement).toDataURL());
+    const shot = await loadImage(Buffer.from(url.split(",")[1], "base64"));
     const c = createCanvas(shot.width, shot.height);
     const cx = c.getContext("2d");
     cx.drawImage(shot, 0, 0);
     const d = cx.getImageData(0, 0, c.width, c.height).data;
-    const at = (x: number, y: number) => [d[(y * c.width + x) * 4], d[(y * c.width + x) * 4 + 1], d[(y * c.width + x) * 4 + 2]];
-    const cream = ([r, g, b]: number[]) => r > 225 && g > 220 && b > 200;
-    const dark = ([r, g, b]: number[]) => r < 90 && g < 90 && b < 90;
+    expect(d[3], "clear in its corner").toBe(0);
+    const at = (x: number, y: number) => [...d.slice((y * c.width + x) * 4, (y * c.width + x) * 4 + 4)];
+    const cream = ([r, g, b, a]: number[]) => a > 250 && r > 225 && g > 220 && b > 200;
+    const dark = ([r, g, b, a]: number[]) => a > 250 && r < 90 && g < 90 && b < 90;
     const rows: number[] = [];
     for (let y = 0; y < c.height; y++) {
       let n = 0;

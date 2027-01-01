@@ -1,10 +1,12 @@
 // Public pages (audit/stub s1_public.mjs).
+import { hydrated } from "../support/app";
 import { expect, test } from "../support/fixtures";
-import { shot, VISUAL } from "./shot";
+import { quiet, shot, VISUAL } from "./shot";
 
 test("public pages", VISUAL, async ({ page }) => {
   const go = async (path: string) => {
-    await page.goto(path, { waitUntil: "networkidle" });
+    await page.goto(path);
+    await quiet(page);
     await page.waitForTimeout(500);
   };
   await go("/");
@@ -15,6 +17,7 @@ test("public pages", VISUAL, async ({ page }) => {
   await page.evaluate(() => window.scrollTo(0, 0));
 
   const lang = page.getByTestId("language-switcher").first();
+  await hydrated(lang);
   await lang.selectOption("de");
   await expect.poll(() => page.evaluate(() => document.documentElement.lang)).toBe("de");
   await shot(page, "02-landing-de-fold", { settleMs: 800 });

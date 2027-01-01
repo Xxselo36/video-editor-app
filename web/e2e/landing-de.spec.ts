@@ -10,7 +10,7 @@
  * Content-Security-Policy is enforced, and no page here breaks it.
  */
 import type { APIRequestContext, Page } from "@playwright/test";
-import { JOBS, job as jobEntry, openWithStorage } from "./support/app";
+import { hydrated, JOBS, job as jobEntry, openWithStorage } from "./support/app";
 import { expect, test as base } from "./support/fixtures";
 
 /** Every Content-Security-Policy violation a page logs (Chromium:
@@ -219,7 +219,7 @@ test.describe("a German browser", () => {
 
   test("picks English on /de: / in English, and it sticks; Deutsch goes back to /de — the focus stays on the switcher", async ({ page }) => {
     await page.goto("/de");
-    await page.waitForLoadState("networkidle");
+    await hydrated(switcher(page));
     await switcher(page).focus();
     await switcher(page).selectOption("en");
     await expect(page).toHaveURL(/\/$/);
@@ -232,9 +232,9 @@ test.describe("a German browser", () => {
     // The pick sticks: the proxy leaves the German browser on /.
     await page.reload();
     await expect(page).toHaveURL(/\/$/);
-    await page.waitForLoadState("networkidle");
     await expect(h1(page)).toHaveText(/You talk\./);
 
+    await hydrated(switcher(page));
     await switcher(page).focus();
     await switcher(page).selectOption("de");
     await expect(page).toHaveURL(/\/de$/);
@@ -270,6 +270,7 @@ test.describe("an English browser", () => {
     await expect(switcher(page)).toHaveValue("de");
 
     // French: no URL of its own — back to /, French in place.
+    await hydrated(switcher(page));
     await switcher(page).selectOption("fr");
     await expect(page).toHaveURL(/\/$/);
     await expect(page.locator("html")).toHaveAttribute("lang", "fr");

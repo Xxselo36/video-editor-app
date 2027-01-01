@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { captionDefaultFromPrefs } from "./captionDefault";
 import {
+  arrowTo,
   captionsOnlyRow,
   effectiveAspect,
   fillersRow,
@@ -12,6 +13,7 @@ import {
   outputShape,
   resumedChoices,
   settingsOf,
+  styleGroups,
   styleTags,
   styleTiles,
   tileStyle,
@@ -114,7 +116,7 @@ describe("the style", () => {
     // unset: every launch preset (12 shipped + 25 of the catalogue v2's waves 1, 2 and 3a), in picker order
     expect(styleTiles(undefined)).toHaveLength(37);
     expect(styleTiles(undefined).slice(0, 10)).toEqual(
-      ["power", "mega", "clipper", "punch", "edge", "headline", "extrude", "sticker", "banner", "comic"],
+      ["power", "mega", "clipper", "edge", "headline", "extrude", "sticker", "banner", "comic", "karaoke"],
     );
     const sources = fromPrefs(
       { caption_style_default: { presetId: "karaoke", overrides: { wordsPerPage: 2 } }, caption_style_last: "neon" },
@@ -126,6 +128,52 @@ describe("the style", () => {
     // Power itself not live: the first live style.
     expect(initialChoices({ ...FIRST_VISIT, live: ["boxed", "minimal", "none"] }).style.presetId).toBe("boxed");
     expect(initialChoices({ ...FIRST_VISIT, live: ["none"] }).style.presetId).toBe("none");
+  });
+});
+
+describe("the styles in sections", () => {
+  it("are the editor's, in its order; a section without a live style is left out", () => {
+    const all = styleGroups(undefined);
+    expect(all.map((g) => [g.id, g.tiles.length])).toEqual([["hook", 9], ["sync", 9], ["read", 6], ["style", 7], ["fx", 6]]);
+    expect(all.flatMap((g) => g.tiles)).toEqual(styleTiles(undefined));
+    expect(styleGroups(["power", "elegant", "neon", "none"])).toEqual([
+      { id: "hook", tiles: ["power"] },
+      { id: "style", tiles: ["elegant"] },
+      { id: "fx", tiles: ["neon"] },
+    ]);
+    expect(styleGroups(["none"])).toEqual([]);
+  });
+
+  // three columns: hook 0–8, sync 9–17, read 18–23, style 24–30 (30 alone in its row), fx 31–36, "Ohne Untertitel" 37
+  const counts = [9, 9, 6, 7, 6];
+  it.each([
+    ["ArrowRight", 0, 1],
+    ["ArrowRight", 8, 9], // on into the next section
+    ["ArrowRight", 37, 37],
+    ["ArrowLeft", 9, 8],
+    ["ArrowLeft", 0, 0],
+    ["ArrowDown", 1, 4],
+    ["ArrowDown", 7, 10], // the same column over a section's end
+    ["ArrowDown", 29, 30], // a row with one tile: that one
+    ["ArrowDown", 30, 31],
+    ["ArrowDown", 35, 37],
+    ["ArrowDown", 37, 37],
+    ["ArrowUp", 37, 34],
+    ["ArrowUp", 32, 30],
+    ["ArrowUp", 10, 7],
+    ["ArrowUp", 2, 2],
+    ["Home", 20, 0],
+    ["End", 0, 37],
+    ["Enter", 5, null],
+    ["a", 5, null],
+  ] as const)("%s from %i goes to %s", (key, from, to) => {
+    expect(arrowTo(key, from, counts, 3)).toBe(to);
+  });
+
+  it("follow the columns the screen has", () => {
+    expect(arrowTo("ArrowDown", 1, counts, 4)).toBe(5);
+    expect(arrowTo("ArrowDown", 5, counts, 4)).toBe(8); // the ninth of Scroll-Stopper alone in its row
+    expect(arrowTo("ArrowDown", 0, [], 3)).toBe(0); // no live style: only "Ohne Untertitel"
   });
 });
 

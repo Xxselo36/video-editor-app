@@ -4,11 +4,11 @@
  * StylePanel / PresetGrid / PresetTile / StyleControls, DF mock
  * Desktop-Stil / Handy-Stil).
  *
- * - Tiles: a static snapshot per style, drawn once by the caption engine
- *   over the video's current frame with the transcript's own first words
- *   (so in its script), cropped to the caption band (./snapshot.ts, shared
+ * - Tiles: the transcript's own first words (so in its script) in each
+ *   style, drawn by the caption engine on a dark stage (./tile.ts, shared
  *   with the start screen). A tile draws (and loads its font) only when it
- *   scrolls into view. Static like the approved mock: no tile animates.
+ *   scrolls into view; the one that was just picked speaks its words
+ *   (./useCaptionTile.ts).
  * - "Recommended for your video" on top (server: script, words per
  *   second, format), then all other live styles in five sections by what
  *   the caption is for (lib/captions PRESET_GROUPS); a style that can't
@@ -24,7 +24,7 @@
  *   autosave); a slider commits when it is let go.
  */
 import { BookmarkPlus, Check, ChevronRight, CaptionsOff, RotateCcw } from "lucide-react";
-import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
+import { memo, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { useLang, useT, type TFn } from "@/i18n";
 import {
   PAGE_ANIMATIONS,
@@ -33,6 +33,7 @@ import {
   docRules,
   ensureFonts,
   getPreset,
+  heldColors,
   listPresets,
   ownAnimation,
   resolveStyle,
@@ -40,6 +41,7 @@ import {
   slotBox,
   CaptionRenderer,
   type AnimationOverride,
+  type CaptionWord,
   type PresetGroup,
   type PresetId,
   type StyleOverrides,
@@ -57,14 +59,14 @@ import {
 import { languageInText } from "@/features/start/languages";
 import { shownWords, tileOrder, type TileInfo } from "./live";
 import { noCaptionsText } from "./noCaptions";
-import { drawCaptionSnapshot, sampleWords, type SnapshotEngine } from "./snapshot";
+import { sampleWords, type SnapshotEngine } from "./snapshot";
 import { highlightFollowsText, setSwatches, styleSwatch, type StyleSwatch } from "./swatches";
+import { useCaptionTile } from "./useCaptionTile";
 import c from "./captions.module.css";
 
 export type StylePanelProps = {
   doc: DocStore;
   apply: (op: (d: EditDoc) => EditDoc) => boolean;
-  videoRef: RefObject<HTMLVideoElement | null>;
   presetsLive: string[] | null;
   recommended: string[];
   phone: boolean;
@@ -95,6 +97,8 @@ function presetInfo(v: number): Record<PresetId, PresetInfo> {
   return has;
 }
 const ENGINE: SnapshotEngine = { CaptionRenderer, resolveStyle, ensureFonts, ringBounds, slotBox };
+/** (The start screen loads it on demand.) */
+const engine = async () => ENGINE;
 
 const ANIM_KEY: Record<AnimationOverride, MessageKey> = {
   none: "editor.style.animNone",
@@ -114,8 +118,7 @@ const groupKey = (id: PresetGroup) => `editor.style.group.${id}` as MessageKey;
 type TileProps = {
   info: TileInfo;
   selected: boolean;
-  videoRef: RefObject<HTMLVideoElement | null>;
-  sample: readonly string[];
+  words: readonly CaptionWord[];
   lang: string | undefined;
   /** The doc's version (EditDoc `v`): the rules the tile is drawn with. */
   docVersion: number;
@@ -125,65 +128,16 @@ type TileProps = {
   label: string;
 };
 
-const PresetTile = memo(function PresetTile({ info, selected, videoRef, sample, lang, docVersion, why, disabled, onPick, label }: TileProps) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  const [state, setState] = useState<"idle" | "loading" | "done">("idle");
-  useEffect(() => {
-    const canvas = ref.current;
-    if (!canvas || !info.available) return;
-    const ac = new AbortController();
-    let drawnWithFrame = false;
-    let started = false;
-    const draw = async () => {
-      started = true;
-      const v = videoRef.current;
-      const drawn = await drawCaptionSnapshot(
-        canvas,
-        {
-          engine: ENGINE,
-          presetId: info.id,
-          frame: v,
-          frameW: v?.videoWidth ?? 0,
-          frameH: v?.videoHeight ?? 0,
-          words: sampleWords(sample),
-          lang,
-          crop: "band",
-          docVersion,
-        },
-        { signal: ac.signal, onFontsLoading: () => setState((s) => (s === "done" ? s : "loading")) },
-      );
-      if (drawn.withFrame) drawnWithFrame = true;
-      if (drawn.ok) setState("done");
-    };
-    // fonts load only when the tile is (nearly) visible
-    const io =
-      typeof IntersectionObserver !== "undefined"
-        ? new IntersectionObserver(
-            (entries) => {
-              if (entries.some((e) => e.isIntersecting)) {
-                io?.disconnect();
-                void draw();
-              }
-            },
-            { rootMargin: "120px" },
-          )
-        : null;
-    if (io) io.observe(canvas);
-    else void draw();
-    // the video's frame arrives later: draw once more with it
-    const v = videoRef.current;
-    const again = () => {
-      if (started && !drawnWithFrame) void draw();
-    };
-    v?.addEventListener("loadeddata", again);
-    v?.addEventListener("seeked", again);
-    return () => {
-      ac.abort();
-      io?.disconnect();
-      v?.removeEventListener("loadeddata", again);
-      v?.removeEventListener("seeked", again);
-    };
-  }, [info.id, info.available, sample, lang, docVersion, videoRef]);
+const PresetTile = memo(function PresetTile({ info, selected, words, lang, docVersion, why, disabled, onPick, label }: TileProps) {
+  const { canvas, state, play, hover } = useCaptionTile({
+    load: engine,
+    selected,
+    off: !info.available,
+    presetId: info.id,
+    words,
+    lang,
+    docVersion,
+  });
   return (
     <li>
       <button
@@ -192,13 +146,14 @@ const PresetTile = memo(function PresetTile({ info, selected, videoRef, sample, 
         aria-pressed={selected}
         disabled={disabled || !info.available}
         title={info.available ? label : why}
-        onClick={() => onPick(info.id)}
+        onClick={() => (selected ? play() : onPick(info.id))}
+        {...hover}
         data-testid={`ed-tile-${info.id}`}
         data-state={state}
         style={{ width: "100%" }}
       >
         <span className={c.ti}>
-          <canvas ref={ref} aria-hidden />
+          <canvas ref={canvas} aria-hidden />
           <span className={c.ring} />
           {state === "loading" && <span className={c.loading} aria-hidden />}
         </span>
@@ -399,7 +354,7 @@ export default function StylePanel(p: StylePanelProps) {
   const first = useMemo(() => shownWords(words).slice(0, 2).map((w) => w.text), [words]);
   const sampleKey = first.join(" ");
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const sample = useMemo(() => first, [sampleKey]);
+  const sample = useMemo(() => sampleWords(first), [sampleKey]);
   const tiles = useMemo(
     () => tileOrder(p.presetsLive, p.recommended, lang, docVersion),
     [p.presetsLive, p.recommended, lang, docVersion],
@@ -435,8 +390,7 @@ export default function StylePanel(p: StylePanelProps) {
       key={info.id}
       info={info}
       selected={current === info.id}
-      videoRef={p.videoRef}
-      sample={sample}
+      words={sample}
       lang={lang}
       docVersion={docVersion}
       why={why}
@@ -449,8 +403,10 @@ export default function StylePanel(p: StylePanelProps) {
   const posValue = o.y === undefined ? "bottom" : o.y < 0.35 ? "top" : o.y < 0.6 ? "middle" : "bottom";
   const resolved = resolveStyle(off ? "power" : current, o, undefined, { docVersion });
   const hasHighlight = !off && presetInfo(docVersion)[current as PresetId]?.hasHighlight;
+  // the picked colours this style uses (one it can't show leaves the style's own pressed)
+  const held = preset ? heldColors(preset, o, docVersion) : {};
   const ownText = styleSwatch(preset, "text");
-  const ownHighlight = styleSwatch(preset, "highlight", o.textColor);
+  const ownHighlight = styleSwatch(preset, "highlight", held.textColor);
   // the animation row: how the page comes in, or on a word-by-word style how each word does
   const wordByWord = preset?.reveal === "word";
   const animOptions = wordByWord ? WORD_ANIMATIONS : PAGE_ANIMATIONS;
@@ -569,10 +525,10 @@ export default function StylePanel(p: StylePanelProps) {
           />
           <Swatches
             label={t("editor.style.textColor")}
-            value={o.textColor}
+            value={held.textColor}
             own={ownText}
             ownName={t("editor.style.colorStyle")}
-            colors={setSwatches(swatchId, "text", ownText)}
+            colors={setSwatches(swatchId, "text", ownText, docVersion)}
             onPick={(v) => setO({ textColor: v })}
             disabled={off || p.readOnly}
             t={t}
@@ -581,10 +537,10 @@ export default function StylePanel(p: StylePanelProps) {
           {hasHighlight && (
             <Swatches
               label={t("editor.style.highlightColor")}
-              value={o.highlightColor}
+              value={held.highlightColor}
               own={ownHighlight}
               ownName={t(highlightFollowsText(preset) ? "editor.style.colorSameAsText" : "editor.style.colorStyle")}
-              colors={setSwatches(swatchId, "highlight", ownHighlight)}
+              colors={setSwatches(swatchId, "highlight", ownHighlight, docVersion)}
               onPick={(v) => setO({ highlightColor: v })}
               disabled={off || p.readOnly}
               t={t}

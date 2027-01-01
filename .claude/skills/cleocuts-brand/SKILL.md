@@ -25,6 +25,7 @@ Always use the CSS variables, never raw hex in components.
 | Card bg | `--surface-1` | `#131217` |
 | Elevated | `--surface-2` | `#1b1a22` |
 | Subtle wash | `--surface-tint` | `#24222d` |
+| Stage of a caption style shown by itself (style tiles) | `--caption-stage` | radial, `#35323f` → `--surface-2` → `#08070b` |
 | Heading text | `--text-strong` | `#f5f3fa` |
 | Body text | `--text-body` | `#c4c0d0` |
 | Muted text | `--text-muted` | `#8b869a` |

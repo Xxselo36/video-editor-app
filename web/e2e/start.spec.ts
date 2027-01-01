@@ -111,6 +111,67 @@ test("the defaults are preselected; Let’s go creates the job with them @editor
   expect(created.preset_id).toBeNull();
 });
 
+test("the styles stand in sections on a dark stage, not on the video; a picked one speaks, and the arrows go through them @editor-v2", async ({ page, stub }) => {
+  await openWithStorage(page, "/app/new");
+  await chooseFile(page, { name: "stile.mp4", mimeType: "video/mp4", buffer: await stub.media("grid.mp4") });
+  const styles = page.getByRole("radiogroup", { name: "Choose captions" });
+  // The editor's sections and every live style, then "No captions".
+  await expect(styles.getByRole("heading")).toHaveText(["Scroll stoppers", "In sync", "Easy to read", "Aesthetic", "Effects"]);
+  await expect(styles.getByRole("radio")).toHaveCount(38);
+  const tile = (id: string) => page.getByTestId(`start-style-${id}`);
+  const canvas = (id: string) => tile(id).locator("canvas");
+  const picture = (id: string) => canvas(id).evaluate((c) => (c as HTMLCanvasElement).toDataURL());
+  await expect(canvas("power")).toHaveAttribute("data-drawn", "", { timeout: 15_000 });
+  // The caption and nothing else: clear in its corners, the dark stage behind it.
+  const look = await canvas("power").evaluate((c) => {
+    const { width: w, height: h } = c as HTMLCanvasElement;
+    const d = (c as HTMLCanvasElement).getContext("2d")!.getImageData(0, 0, w, h).data;
+    const alpha = (x: number, y: number) => d[(y * w + x) * 4 + 3];
+    const ink = d.filter((a, i) => i % 4 === 3 && a > 128).length / (w * h);
+    return { corners: [alpha(0, 0), alpha(w - 1, 0), alpha(0, h - 1), alpha(w - 1, h - 1)], ink, stage: getComputedStyle(c.parentElement!).backgroundImage };
+  });
+  expect(look.corners).toEqual([0, 0, 0, 0]);
+  expect(look.ink).toBeGreaterThan(0.1);
+  const tones = [...look.stage.matchAll(/rgb\((\d+), (\d+), (\d+)\)/g)].map((m) => Math.max(...m.slice(1).map(Number)));
+  expect(tones.length, look.stage).toBeGreaterThan(1);
+  expect(Math.max(...tones), look.stage).toBeLessThan(70);
+
+  // Picked, it speaks twice and ends as it stood there.
+  await tile("karaoke").scrollIntoViewIfNeeded();
+  await expect(canvas("karaoke")).toHaveAttribute("data-drawn", "", { timeout: 15_000 });
+  const still = await picture("karaoke");
+  await expect(page.locator("canvas[data-playing]")).toHaveCount(0);
+  await tile("karaoke").click();
+  await expect(tile("karaoke")).toHaveAttribute("aria-checked", "true");
+  await expect(canvas("karaoke")).toHaveAttribute("data-playing", "");
+  await expect.poll(() => picture("karaoke")).not.toBe(still);
+  await expect(canvas("karaoke")).not.toHaveAttribute("data-playing", "", { timeout: 6_000 });
+  expect(await picture("karaoke")).toBe(still);
+
+  // The arrows go along the rows and over a section's end, and pick.
+  const columns = await styles.locator("[class*=grid]").first().evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length);
+  const checked = () => styles.locator('[aria-checked="true"]').getAttribute("data-style");
+  const ids = await styles.getByRole("radio").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.style));
+  await tile("karaoke").focus();
+  await page.keyboard.press("ArrowRight");
+  expect(await checked()).toBe(ids[ids.indexOf("karaoke") + 1]);
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowUp");
+  // (the nine scroll stoppers' last row, the same column or its last tile)
+  expect(await checked()).toBe(ids[Math.floor((9 - 1) / columns) * columns]);
+  await page.keyboard.press("End");
+  expect(await checked()).toBe("none");
+  await page.keyboard.press("Home");
+  expect(await checked()).toBe("power");
+
+  // Reduced motion: picked, and still.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await tile("mega").click();
+  await expect(tile("mega")).toHaveAttribute("aria-checked", "true");
+  await page.waitForTimeout(400);
+  await expect(page.locator("canvas[data-playing]")).toHaveCount(0);
+});
+
 test("choices made during the upload are what POST /jobs carries @editor-v2", async ({ page, stub }) => {
   await openWithStorage(page, "/app/new");
   const posts = await watchJobPosts(page);
@@ -1545,9 +1606,14 @@ test.describe("on an iPhone", () => {
     expect((await touched(await centre(page.getByTestId("upload-privacy")))).link).toBe("/privacy");
     // The input has no box either (newer WebKit opens the menu there).
     expect(await page.getByTestId("upload-input").boundingBox()).toBeNull();
-    // The keyboard (and VoiceOver) still has the card's button.
+    // The keyboard (and VoiceOver) still has the card's button. (A round
+    // trip before the key: Playwright catches a chooser only once the
+    // browser was told to, and a key alone can be faster than that.)
     await page.locator("#start-choose").focus();
-    await Promise.all([page.waitForEvent("filechooser"), page.keyboard.press("Enter")]);
+    const chooser = page.waitForEvent("filechooser");
+    await page.evaluate(() => 0);
+    await page.keyboard.press("Enter");
+    await chooser;
   });
 
   test("the screen stays on while the video uploads, though the tap was long ago @editor-v2", async ({ page, stub }) => {

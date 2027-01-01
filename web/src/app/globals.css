@@ -18,6 +18,10 @@
   --surface-1: #131217;      /* card bg */
   --surface-2: #1b1a22;      /* elevated */
   --surface-tint: #24222d;   /* subtle wash */
+  /* The black stage a caption style is shown on by itself (the style
+   * tiles): a little lighter right behind the words, so that black
+   * letters, outlines and bars still show. */
+  --caption-stage: radial-gradient(62% 66% at 50% 50%, #35323f, var(--surface-2) 50%, #08070b);
 
   /* Text — off-white with a tiny cool cast. Every text token reaches
    * WCAG AA (4.5:1) on surface-0/1/2: muted 5.6/5.3/4.9, faint
