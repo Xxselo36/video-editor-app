@@ -14,6 +14,13 @@ lines with their pauses (every line starts on a frame boundary) and writes
 
 Word times come from the recogniser's word timestamps (about 0.05 to 0.1 s).
 
+Two optional fields of script.json:
+  "hint":  words the recogniser should expect ("Um, shh, Cleo cut."), for
+           sounds it otherwise writes in several ways.
+  "shift": {"pitch": 1.1, "formant": 1.07, "range": 1.1} raises the finished
+           voice (Praat "Change gender": pitch and its range as factors, the
+           formants as a ratio). Lengths stay, so the word times stay true.
+
     <venv>/bin/python scripts/narrate_takes.py <Name> <takes_dir> [--fps 30]
     venv: pip install faster-whisper praat-parselmouth numpy
 """
@@ -32,11 +39,15 @@ def load(path, sr):
     raw = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-f", "f32le", "-ac", "1", "-ar", str(sr), "-"], check=True, capture_output=True).stdout
     return np.frombuffer(raw, dtype=np.float32).copy()
 
+# What the recogniser writes for what was said.
+FIX = {"clio": "cleo", "cleocuts": "cleo cuts", "cleocut": "cleo cut", "takeout": "take out", "talked": "talk", "set": "said",
+       "sh": "shh", "shhh": "shh", "umm": "um", "uh": "um", "3000": "three thousand", "3": "three", "2": "two", "0": "zero"}
+
 def norm(text):
-    text = re.sub(r"[^a-z0-9' ]+", " ", text.lower().replace("’", "'"))
+    text = re.sub(r"[^a-z0-9' ]+", " ", text.lower().replace("’", "'").replace(",000", " thousand"))
     out = []
     for w in text.split():
-        w = {"clio": "cleo", "cleocuts": "cleo cuts", "cleocut": "cleo cut", "takeout": "take out", "talked": "talk", "set": "said"}.get(w.strip("'"), w.strip("'"))
+        w = FIX.get(w.strip("'"), w.strip("'"))
         out.extend(w.split())
     return out
 
@@ -50,15 +61,35 @@ def trim(x, sr, keep=0.02):
     y[:f] *= np.linspace(0, 1, f); y[-f:] *= np.linspace(1, 0, f)
     return y, a / sr
 
+def hear(x16, hint):
+    segs, _ = model.transcribe(x16, word_timestamps=True, beam_size=5, condition_on_previous_text=False, initial_prompt=hint)
+    words = []
+    for seg in segs:
+        for w in seg.words:
+            text = w.word.strip()
+            if w.end - w.start <= 0:  # a word without length was not spoken
+                continue
+            if text.startswith("'") and words:  # DON + 'T
+                words[-1] = (words[-1][0] + text, words[-1][1], w.end)
+            else:
+                words.append((text, w.start, w.end))
+    return words
+
 takes = {}
 for ln in script["lines"]:
     cands = []
     for p in sorted(glob.glob(os.path.join(takes_dir, ln["id"] + "-*.wav"))):
         x16 = load(p, 16000)
-        segs, _ = model.transcribe(x16, word_timestamps=True, beam_size=5, condition_on_previous_text=False)
-        words = [(w.word.strip(), w.start, w.end) for s in segs for w in s.words]
-        want, got = norm(ln["text"]), norm(" ".join(w[0] for w in words))
-        errs = sum(max(o[2] - o[1], o[4] - o[3]) for o in difflib.SequenceMatcher(a=want, b=got, autojunk=False).get_opcodes() if o[0] != "equal")
+        # With the hint the recogniser spells "shh" and "um" as the script does, but now and then adds a word at the end: hear both ways, keep the better.
+        want, errs, words = norm(ln["text"]), None, []
+        for hint in ([script["hint"], None] if script.get("hint") else [None]):
+            heard = hear(x16, hint)
+            got = norm(" ".join(w[0] for w in heard))
+            e = sum(max(o[2] - o[1], o[4] - o[3]) for o in difflib.SequenceMatcher(a=want, b=got, autojunk=False).get_opcodes() if o[0] != "equal")
+            if errs is None or e < errs:
+                errs, words = e, heard
+            if errs == 0:
+                break
         f0 = parselmouth.Sound(p).to_pitch_ac(pitch_floor=70, pitch_ceiling=450).selected_array["frequency"]
         f0 = f0[f0 > 0]
         cands.append({"path": p, "errs": errs, "words": words, "f0": float(np.median(f0)) if len(f0) else 0.0, "dur": len(x16) / 16000})
@@ -115,6 +146,15 @@ for a, b in zip(final, final[1:]):
     if b["start"] < a["start"]:
         b["start"] = a["start"] + 0.03
 full = np.concatenate(parts + [np.zeros(int(0.4 * SR), dtype=np.float32)])
+shift = script.get("shift")
+if shift:
+    snd = parselmouth.Sound(full.astype(np.float64), SR)
+    f0 = snd.to_pitch_ac(pitch_floor=70, pitch_ceiling=500).selected_array["frequency"]
+    median = float(np.median(f0[f0 > 0]))
+    out = parselmouth.praat.call(snd, "Change gender", 70, 600, float(shift.get("formant", 1)), median * float(shift.get("pitch", 1)), float(shift.get("range", 1)), 1.0)
+    y = out.values[0].astype(np.float32)
+    full = y[: len(full)] if len(y) >= len(full) else np.concatenate([y, np.zeros(len(full) - len(y), dtype=np.float32)])
+    print(f"voice raised: median {median:.0f} Hz -> {median * float(shift.get('pitch', 1)):.0f} Hz, formants x{shift.get('formant', 1)}")
 full *= 10 ** (-3 / 20) / np.abs(full).max()
 os.makedirs(f"public/voice/{name}", exist_ok=True)
 subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(SR), "-ac", "1", "-i", "-", f"public/voice/{name}/narration.wav"], input=full.tobytes(), check=True)

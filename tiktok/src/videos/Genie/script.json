@@ -1,4 +1,7 @@
-{"voice": "chatterbox, timbre from Kokoro am_fenrir", "speed": 1, "lines": [
+{"voice": "chatterbox, timbre from Kokoro am_fenrir", "speed": 1,
+ "hint": "Um, shh, Cleo cut.",
+ "shift": {"pitch": 1.12, "formant": 1.08, "range": 1},
+ "lines": [
  {"id": "a1", "text": "Three thousand years.", "pause": 0.25},
  {"id": "a2", "text": "Three thousand years inside a lamp.", "pause": 0.35},
  {"id": "a3", "text": "Then someone finally rubbed it.", "pause": 0.3},

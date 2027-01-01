@@ -1,0 +1,993 @@
+{
+ "voice": "chatterbox, timbre from Kokoro am_fenrir",
+ "speed": 1,
+ "duration": 49.27,
+ "lines": [
+  {
+   "id": "a1",
+   "text": "Three thousand years.",
+   "start": -0.0,
+   "end": 1.87
+  },
+  {
+   "id": "a2",
+   "text": "Three thousand years inside a lamp.",
+   "start": 2.1333,
+   "end": 4.0733
+  },
+  {
+   "id": "a3",
+   "text": "Then someone finally rubbed it.",
+   "start": 4.4333,
+   "end": 5.6933
+  },
+  {
+   "id": "b1",
+   "text": "I rose in fire and thunder.",
+   "start": 6.0,
+   "end": 7.39
+  },
+  {
+   "id": "b2",
+   "text": "Mortal! Three wishes! Anything!",
+   "start": 7.6,
+   "end": 9.44
+  },
+  {
+   "id": "b3",
+   "text": "He said, shh, I'm filming.",
+   "start": 9.9,
+   "end": 11.4
+  },
+  {
+   "id": "c1",
+   "text": "Then he messed up a line.",
+   "start": 11.8,
+   "end": 12.86
+  },
+  {
+   "id": "c2",
+   "text": "Can you cut that out?",
+   "start": 13.0667,
+   "end": 13.9767
+  },
+  {
+   "id": "c3",
+   "text": "I have raised empires.",
+   "start": 14.4,
+   "end": 16.18
+  },
+  {
+   "id": "c4",
+   "text": "I have drowned kings.",
+   "start": 16.3333,
+   "end": 17.7533
+  },
+  {
+   "id": "c5",
+   "text": "I cut it out.",
+   "start": 18.1667,
+   "end": 19.2067
+  },
+  {
+   "id": "d1",
+   "text": "He messed up again.",
+   "start": 19.6333,
+   "end": 20.6733
+  },
+  {
+   "id": "d2",
+   "text": "That too.",
+   "start": 20.9,
+   "end": 21.6
+  },
+  {
+   "id": "d3",
+   "text": "Two wishes.",
+   "start": 21.9667,
+   "end": 22.5467
+  },
+  {
+   "id": "d4",
+   "text": "On a video about bread.",
+   "start": 22.7667,
+   "end": 24.2167
+  },
+  {
+   "id": "e1",
+   "text": "Last wish, mortal.",
+   "start": 24.6667,
+   "end": 25.7667
+  },
+  {
+   "id": "e2",
+   "text": "Choose wisely.",
+   "start": 25.9333,
+   "end": 26.6033
+  },
+  {
+   "id": "e3",
+   "text": "He looked me dead in the eyes.",
+   "start": 26.9667,
+   "end": 28.1667
+  },
+  {
+   "id": "e4",
+   "text": "Um.",
+   "start": 28.6333,
+   "end": 28.9333
+  },
+  {
+   "id": "e5",
+   "text": "Don't!",
+   "start": 29.0333,
+   "end": 29.4633
+  },
+  {
+   "id": "e6",
+   "text": "Cut the um.",
+   "start": 29.6333,
+   "end": 30.8933
+  },
+  {
+   "id": "e7",
+   "text": "Zero.",
+   "start": 31.5,
+   "end": 32.04
+  },
+  {
+   "id": "f1",
+   "text": "He didn't even notice.",
+   "start": 32.6667,
+   "end": 33.8067
+  },
+  {
+   "id": "f2",
+   "text": "He messed up again, and looked at me.",
+   "start": 34.0333,
+   "end": 35.5633
+  },
+  {
+   "id": "f3",
+   "text": "No.",
+   "start": 35.9333,
+   "end": 36.5633
+  },
+  {
+   "id": "f4",
+   "text": "Fine.",
+   "start": 36.9333,
+   "end": 37.2933
+  },
+  {
+   "id": "f5",
+   "text": "He said two words to his phone.",
+   "start": 37.5,
+   "end": 38.81
+  },
+  {
+   "id": "f6",
+   "text": "Cleo cut.",
+   "start": 39.1667,
+   "end": 39.8167
+  },
+  {
+   "id": "f7",
+   "text": "And kept going.",
+   "start": 40.1667,
+   "end": 40.8467
+  },
+  {
+   "id": "g1",
+   "text": "I asked what that was.",
+   "start": 41.2667,
+   "end": 42.7667
+  },
+  {
+   "id": "g2",
+   "text": "Does what you do.",
+   "start": 43.0667,
+   "end": 44.1967
+  },
+  {
+   "id": "g3",
+   "text": "Talks less.",
+   "start": 44.4,
+   "end": 45.68
+  },
+  {
+   "id": "h1",
+   "text": "Anyway.",
+   "start": 46.3,
+   "end": 46.69
+  },
+  {
+   "id": "h2",
+   "text": "I'm back in the lamp.",
+   "start": 46.9,
+   "end": 47.79
+  },
+  {
+   "id": "h3",
+   "text": "Don't rub it.",
+   "start": 48.2,
+   "end": 48.87
+  }
+ ],
+ "words": [
+  {
+   "text": "Three",
+   "start": 0.0,
+   "end": 0.28,
+   "line": "a1"
+  },
+  {
+   "text": "thousand",
+   "start": 0.28,
+   "end": 1.08,
+   "line": "a1"
+  },
+  {
+   "text": "years.",
+   "start": 1.08,
+   "end": 1.48,
+   "line": "a1"
+  },
+  {
+   "text": "Three",
+   "start": 2.1333,
+   "end": 2.3133,
+   "line": "a2"
+  },
+  {
+   "text": "thousand",
+   "start": 2.3133,
+   "end": 2.8333,
+   "line": "a2"
+  },
+  {
+   "text": "years",
+   "start": 2.8333,
+   "end": 3.1133,
+   "line": "a2"
+  },
+  {
+   "text": "inside",
+   "start": 3.1133,
+   "end": 3.6533,
+   "line": "a2"
+  },
+  {
+   "text": "a",
+   "start": 3.6533,
+   "end": 3.8133,
+   "line": "a2"
+  },
+  {
+   "text": "lamp.",
+   "start": 3.8133,
+   "end": 4.0133,
+   "line": "a2"
+  },
+  {
+   "text": "Then",
+   "start": 4.4333,
+   "end": 4.5733,
+   "line": "a3"
+  },
+  {
+   "text": "someone",
+   "start": 4.5733,
+   "end": 4.8133,
+   "line": "a3"
+  },
+  {
+   "text": "finally",
+   "start": 4.8133,
+   "end": 5.1933,
+   "line": "a3"
+  },
+  {
+   "text": "rubbed",
+   "start": 5.1933,
+   "end": 5.4933,
+   "line": "a3"
+  },
+  {
+   "text": "it.",
+   "start": 5.4933,
+   "end": 5.6533,
+   "line": "a3"
+  },
+  {
+   "text": "I",
+   "start": 6.0,
+   "end": 6.13,
+   "line": "b1"
+  },
+  {
+   "text": "rose",
+   "start": 6.13,
+   "end": 6.37,
+   "line": "b1"
+  },
+  {
+   "text": "in",
+   "start": 6.37,
+   "end": 6.51,
+   "line": "b1"
+  },
+  {
+   "text": "fire",
+   "start": 6.51,
+   "end": 6.79,
+   "line": "b1"
+  },
+  {
+   "text": "and",
+   "start": 6.79,
+   "end": 6.99,
+   "line": "b1"
+  },
+  {
+   "text": "thunder.",
+   "start": 6.99,
+   "end": 7.21,
+   "line": "b1"
+  },
+  {
+   "text": "Mortal!",
+   "start": 7.6,
+   "end": 8.04,
+   "line": "b2"
+  },
+  {
+   "text": "Three",
+   "start": 8.26,
+   "end": 8.36,
+   "line": "b2"
+  },
+  {
+   "text": "wishes!",
+   "start": 8.36,
+   "end": 8.74,
+   "line": "b2"
+  },
+  {
+   "text": "Anything!",
+   "start": 9.0,
+   "end": 9.34,
+   "line": "b2"
+  },
+  {
+   "text": "He",
+   "start": 9.9,
+   "end": 10.02,
+   "line": "b3"
+  },
+  {
+   "text": "said,",
+   "start": 10.02,
+   "end": 10.2,
+   "line": "b3"
+  },
+  {
+   "text": "shh,",
+   "start": 10.36,
+   "end": 10.68,
+   "line": "b3"
+  },
+  {
+   "text": "I'm",
+   "start": 10.82,
+   "end": 11.04,
+   "line": "b3"
+  },
+  {
+   "text": "filming.",
+   "start": 11.04,
+   "end": 11.28,
+   "line": "b3"
+  },
+  {
+   "text": "Then",
+   "start": 11.8,
+   "end": 11.95,
+   "line": "c1"
+  },
+  {
+   "text": "he",
+   "start": 11.95,
+   "end": 12.03,
+   "line": "c1"
+  },
+  {
+   "text": "messed",
+   "start": 12.03,
+   "end": 12.23,
+   "line": "c1"
+  },
+  {
+   "text": "up",
+   "start": 12.23,
+   "end": 12.35,
+   "line": "c1"
+  },
+  {
+   "text": "a",
+   "start": 12.35,
+   "end": 12.47,
+   "line": "c1"
+  },
+  {
+   "text": "line.",
+   "start": 12.47,
+   "end": 12.71,
+   "line": "c1"
+  },
+  {
+   "text": "Can",
+   "start": 13.0667,
+   "end": 13.1867,
+   "line": "c2"
+  },
+  {
+   "text": "you",
+   "start": 13.1867,
+   "end": 13.3067,
+   "line": "c2"
+  },
+  {
+   "text": "cut",
+   "start": 13.3067,
+   "end": 13.4867,
+   "line": "c2"
+  },
+  {
+   "text": "that",
+   "start": 13.4867,
+   "end": 13.6267,
+   "line": "c2"
+  },
+  {
+   "text": "out?",
+   "start": 13.6267,
+   "end": 13.8067,
+   "line": "c2"
+  },
+  {
+   "text": "I",
+   "start": 14.4,
+   "end": 14.64,
+   "line": "c3"
+  },
+  {
+   "text": "have",
+   "start": 14.64,
+   "end": 14.82,
+   "line": "c3"
+  },
+  {
+   "text": "raised",
+   "start": 14.82,
+   "end": 15.24,
+   "line": "c3"
+  },
+  {
+   "text": "empires.",
+   "start": 15.24,
+   "end": 15.8,
+   "line": "c3"
+  },
+  {
+   "text": "I",
+   "start": 16.3333,
+   "end": 16.5533,
+   "line": "c4"
+  },
+  {
+   "text": "have",
+   "start": 16.5533,
+   "end": 16.7333,
+   "line": "c4"
+  },
+  {
+   "text": "drowned",
+   "start": 16.7333,
+   "end": 17.1133,
+   "line": "c4"
+  },
+  {
+   "text": "kings.",
+   "start": 17.1133,
+   "end": 17.4933,
+   "line": "c4"
+  },
+  {
+   "text": "I",
+   "start": 18.1667,
+   "end": 18.3667,
+   "line": "c5"
+  },
+  {
+   "text": "cut",
+   "start": 18.3667,
+   "end": 18.6267,
+   "line": "c5"
+  },
+  {
+   "text": "it",
+   "start": 18.6267,
+   "end": 18.7867,
+   "line": "c5"
+  },
+  {
+   "text": "out.",
+   "start": 18.7867,
+   "end": 19.0467,
+   "line": "c5"
+  },
+  {
+   "text": "He",
+   "start": 19.6333,
+   "end": 19.8133,
+   "line": "d1"
+  },
+  {
+   "text": "messed",
+   "start": 19.8133,
+   "end": 20.0933,
+   "line": "d1"
+  },
+  {
+   "text": "up",
+   "start": 20.0933,
+   "end": 20.3133,
+   "line": "d1"
+  },
+  {
+   "text": "again.",
+   "start": 20.3133,
+   "end": 20.5733,
+   "line": "d1"
+  },
+  {
+   "text": "That",
+   "start": 20.9,
+   "end": 21.18,
+   "line": "d2"
+  },
+  {
+   "text": "too.",
+   "start": 21.18,
+   "end": 21.5,
+   "line": "d2"
+  },
+  {
+   "text": "Two",
+   "start": 21.9667,
+   "end": 22.1567,
+   "line": "d3"
+  },
+  {
+   "text": "wishes.",
+   "start": 22.1567,
+   "end": 22.4567,
+   "line": "d3"
+  },
+  {
+   "text": "On",
+   "start": 22.7667,
+   "end": 22.9567,
+   "line": "d4"
+  },
+  {
+   "text": "a",
+   "start": 22.9567,
+   "end": 23.0567,
+   "line": "d4"
+  },
+  {
+   "text": "video",
+   "start": 23.0567,
+   "end": 23.3167,
+   "line": "d4"
+  },
+  {
+   "text": "about",
+   "start": 23.3167,
+   "end": 23.7767,
+   "line": "d4"
+  },
+  {
+   "text": "bread.",
+   "start": 23.7767,
+   "end": 24.0767,
+   "line": "d4"
+  },
+  {
+   "text": "Last",
+   "start": 24.6667,
+   "end": 25.1867,
+   "line": "e1"
+  },
+  {
+   "text": "wish,",
+   "start": 25.1867,
+   "end": 25.4067,
+   "line": "e1"
+  },
+  {
+   "text": "mortal.",
+   "start": 25.4067,
+   "end": 25.6867,
+   "line": "e1"
+  },
+  {
+   "text": "Choose",
+   "start": 25.9333,
+   "end": 26.1733,
+   "line": "e2"
+  },
+  {
+   "text": "wisely.",
+   "start": 26.1733,
+   "end": 26.5333,
+   "line": "e2"
+  },
+  {
+   "text": "He",
+   "start": 26.9667,
+   "end": 27.1067,
+   "line": "e3"
+  },
+  {
+   "text": "looked",
+   "start": 27.1067,
+   "end": 27.2467,
+   "line": "e3"
+  },
+  {
+   "text": "me",
+   "start": 27.2467,
+   "end": 27.4067,
+   "line": "e3"
+  },
+  {
+   "text": "dead",
+   "start": 27.4067,
+   "end": 27.5867,
+   "line": "e3"
+  },
+  {
+   "text": "in",
+   "start": 27.5867,
+   "end": 27.7067,
+   "line": "e3"
+  },
+  {
+   "text": "the",
+   "start": 27.7067,
+   "end": 27.8467,
+   "line": "e3"
+  },
+  {
+   "text": "eyes.",
+   "start": 27.8467,
+   "end": 28.0667,
+   "line": "e3"
+  },
+  {
+   "text": "Um.",
+   "start": 28.6333,
+   "end": 28.8333,
+   "line": "e4"
+  },
+  {
+   "text": "Don't!",
+   "start": 29.0333,
+   "end": 29.4333,
+   "line": "e5"
+  },
+  {
+   "text": "Cut",
+   "start": 29.6333,
+   "end": 29.8533,
+   "line": "e6"
+  },
+  {
+   "text": "the",
+   "start": 29.8533,
+   "end": 30.1533,
+   "line": "e6"
+  },
+  {
+   "text": "um.",
+   "start": 30.1533,
+   "end": 30.6533,
+   "line": "e6"
+  },
+  {
+   "text": "Zero.",
+   "start": 31.5,
+   "end": 31.87,
+   "line": "e7"
+  },
+  {
+   "text": "He",
+   "start": 32.6667,
+   "end": 32.8167,
+   "line": "f1"
+  },
+  {
+   "text": "didn't",
+   "start": 32.8167,
+   "end": 33.0567,
+   "line": "f1"
+  },
+  {
+   "text": "even",
+   "start": 33.0567,
+   "end": 33.1967,
+   "line": "f1"
+  },
+  {
+   "text": "notice.",
+   "start": 33.1967,
+   "end": 33.5567,
+   "line": "f1"
+  },
+  {
+   "text": "He",
+   "start": 34.0333,
+   "end": 34.1933,
+   "line": "f2"
+  },
+  {
+   "text": "messed",
+   "start": 34.1933,
+   "end": 34.4733,
+   "line": "f2"
+  },
+  {
+   "text": "up",
+   "start": 34.4733,
+   "end": 34.6333,
+   "line": "f2"
+  },
+  {
+   "text": "again,",
+   "start": 34.6333,
+   "end": 34.8733,
+   "line": "f2"
+  },
+  {
+   "text": "and",
+   "start": 34.8733,
+   "end": 35.0933,
+   "line": "f2"
+  },
+  {
+   "text": "looked",
+   "start": 35.0933,
+   "end": 35.2533,
+   "line": "f2"
+  },
+  {
+   "text": "at",
+   "start": 35.2533,
+   "end": 35.3733,
+   "line": "f2"
+  },
+  {
+   "text": "me.",
+   "start": 35.3733,
+   "end": 35.5133,
+   "line": "f2"
+  },
+  {
+   "text": "No.",
+   "start": 35.9333,
+   "end": 36.2733,
+   "line": "f3"
+  },
+  {
+   "text": "Fine.",
+   "start": 36.9333,
+   "end": 37.1833,
+   "line": "f4"
+  },
+  {
+   "text": "He",
+   "start": 37.5,
+   "end": 37.62,
+   "line": "f5"
+  },
+  {
+   "text": "said",
+   "start": 37.62,
+   "end": 37.8,
+   "line": "f5"
+  },
+  {
+   "text": "two",
+   "start": 37.8,
+   "end": 38.0,
+   "line": "f5"
+  },
+  {
+   "text": "words",
+   "start": 38.0,
+   "end": 38.24,
+   "line": "f5"
+  },
+  {
+   "text": "to",
+   "start": 38.24,
+   "end": 38.4,
+   "line": "f5"
+  },
+  {
+   "text": "his",
+   "start": 38.4,
+   "end": 38.52,
+   "line": "f5"
+  },
+  {
+   "text": "phone.",
+   "start": 38.52,
+   "end": 38.76,
+   "line": "f5"
+  },
+  {
+   "text": "Cleo",
+   "start": 39.1667,
+   "end": 39.5267,
+   "line": "f6"
+  },
+  {
+   "text": "cut.",
+   "start": 39.5267,
+   "end": 39.6867,
+   "line": "f6"
+  },
+  {
+   "text": "And",
+   "start": 40.1667,
+   "end": 40.3167,
+   "line": "f7"
+  },
+  {
+   "text": "kept",
+   "start": 40.3167,
+   "end": 40.4767,
+   "line": "f7"
+  },
+  {
+   "text": "going.",
+   "start": 40.4767,
+   "end": 40.7567,
+   "line": "f7"
+  },
+  {
+   "text": "I",
+   "start": 41.2667,
+   "end": 41.6267,
+   "line": "g1"
+  },
+  {
+   "text": "asked",
+   "start": 41.6267,
+   "end": 41.8467,
+   "line": "g1"
+  },
+  {
+   "text": "what",
+   "start": 41.8467,
+   "end": 41.9667,
+   "line": "g1"
+  },
+  {
+   "text": "that",
+   "start": 41.9667,
+   "end": 42.1067,
+   "line": "g1"
+  },
+  {
+   "text": "was.",
+   "start": 42.1067,
+   "end": 42.4067,
+   "line": "g1"
+  },
+  {
+   "text": "Does",
+   "start": 43.0667,
+   "end": 43.2367,
+   "line": "g2"
+  },
+  {
+   "text": "what",
+   "start": 43.2367,
+   "end": 43.5367,
+   "line": "g2"
+  },
+  {
+   "text": "you",
+   "start": 43.5367,
+   "end": 43.7767,
+   "line": "g2"
+  },
+  {
+   "text": "do.",
+   "start": 43.7767,
+   "end": 44.1767,
+   "line": "g2"
+  },
+  {
+   "text": "Talks",
+   "start": 44.4,
+   "end": 44.88,
+   "line": "g3"
+  },
+  {
+   "text": "less.",
+   "start": 44.88,
+   "end": 45.42,
+   "line": "g3"
+  },
+  {
+   "text": "Anyway.",
+   "start": 46.3,
+   "end": 46.54,
+   "line": "h1"
+  },
+  {
+   "text": "I'm",
+   "start": 46.9,
+   "end": 47.13,
+   "line": "h2"
+  },
+  {
+   "text": "back",
+   "start": 47.13,
+   "end": 47.29,
+   "line": "h2"
+  },
+  {
+   "text": "in",
+   "start": 47.29,
+   "end": 47.41,
+   "line": "h2"
+  },
+  {
+   "text": "the",
+   "start": 47.41,
+   "end": 47.53,
+   "line": "h2"
+  },
+  {
+   "text": "lamp.",
+   "start": 47.53,
+   "end": 47.75,
+   "line": "h2"
+  },
+  {
+   "text": "Don't",
+   "start": 48.2,
+   "end": 48.51,
+   "line": "h3"
+  },
+  {
+   "text": "rub",
+   "start": 48.51,
+   "end": 48.65,
+   "line": "h3"
+  },
+  {
+   "text": "it.",
+   "start": 48.65,
+   "end": 48.81,
+   "line": "h3"
+  }
+ ]
+}
