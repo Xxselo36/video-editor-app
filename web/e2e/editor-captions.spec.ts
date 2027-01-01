@@ -145,6 +145,8 @@ test.describe("editor v2: live captions and the Style tab", TAG, () => {
     await expect(page.getByTestId("ed-tile-karaoke")).toHaveAttribute("aria-pressed", "true");
     await page.waitForTimeout(400);
     await expect(speaking).toHaveCount(0);
+    // a tile that gets wider (a turned phone) shows its letters in their own shape
+    await expect(canvas("reveal")).toHaveCSS("object-fit", "contain");
   });
 
   test("choose a style: the preview switches at once, the doc saves it, undo brings the old one back", async ({ page, stub }) => {
